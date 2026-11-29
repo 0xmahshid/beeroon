@@ -2,10 +2,12 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import Header from "@/components/Header";
+import SiteNavigation from "@/components/SiteNavigation";
 import HydrateLocationFromStorage from "@/components/HydrateLocationFromStorage";
 import { getCities } from "@/lib/data";
 import { getNeighborhoods } from "@/lib/neighborhoods";
 import PwaRegistration from "./pwa";
+import { shellStyles } from "./shell-styles";
 import "./globals.css";
 
 const title = "بیرون | قبل از بیرون رفتن، بیرون رو چک کن";
@@ -41,10 +43,13 @@ async function SiteHeader() {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fa" dir="rtl">
-      <head><link rel="manifest" href="/manifest.webmanifest" /></head>
+      <head>
+        <style id="beeroon-shell">{shellStyles}</style>
+        <link rel="manifest" href="/manifest.webmanifest" />
+      </head>
       <body>
         <a className="b-skip" href="#main-content">رفتن به محتوای صفحه</a>
-        <Suspense fallback={<div className="b-header-placeholder" />}>
+        <Suspense fallback={<SiteNavigation />}>
           <SiteHeader />
         </Suspense>
         <Suspense fallback={null}>

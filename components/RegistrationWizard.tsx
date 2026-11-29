@@ -1,360 +1,249 @@
-"use client";
-
-import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { InputHTMLAttributes, ReactNode } from "react";
+import { PAYMENT_OPTIONS, SHIPPING_OPTIONS } from "@/lib/registration";
+import { SOCIAL_NETWORKS, type SocialNetworkKey } from "@/lib/social";
 import type { Category, City, Subcategory } from "@/lib/types";
-import { SOCIAL_NETWORKS, mergeSocialLinks, type SocialLinks } from "@/lib/social";
-import { PAYMENT_OPTIONS, SHIPPING_OPTIONS, registrationPhone, validateRegistration, websiteLink } from "@/lib/registration";
-import { uploadOwnedBusinessImage } from "@/lib/member-business-images";
+import { readRegistrationFormState, submitRegistrationForm } from "@/app/register-business/actions";
 import type { RegistrationMode } from "./RegisterBusinessPage";
-import styles from "./RegistrationWizard.module.css";
+import { registrationClasses as styles } from "./registration-styles";
+import { BeeroonIcon } from "./BeeroonIcon";
 
-type Draft = {
-  name?: string | null;
-  city_id?: string | null;
-  category_id?: string | null;
-  subcategory_id?: string | null;
-  address?: string | null;
-  phone?: string | null;
-  hours?: string | null;
-  short_description?: string | null;
-  website_url?: string | null;
-  neshan?: string | null;
-  social_links?: unknown;
-  image_url?: string | null;
-  rejection_reason?: string | null;
-  shop?: {
-    sales_type?: string | null;
-    shipping_area?: string | null;
-    shipping_methods?: string[] | null;
-    payment_methods?: string[] | null;
-    specialty_category?: string | null;
-  } | null;
-};
-
+type RegistrationState = Awaited<ReturnType<typeof readRegistrationFormState>>;
 type Props = {
   mode: RegistrationMode;
   citySlug: string;
   cities: City[];
   categories: Category[];
   subcategories: Subcategory[];
-  userId: string;
-  draft: Draft | null;
+  state: RegistrationState;
+  rejectionReason?: string | null;
+  previousImage?: string | null;
   retryId?: string;
-  signIn: string;
 };
 
-const STAGES = ["معرفی", "راه ارتباط", "بررسی نهایی"];
-const STEP_LABELS = ["۱", "۲", "۳"];
-const SELECTED_NETWORKS = ["instagram", "telegram", "whatsapp", "bale", "eitaa", "rubika"];
+const stages = ["معرفی", "راه ارتباط", "ارسال"];
+const numbers = ["۱", "۲", "۳"];
+const commonNetworks: SocialNetworkKey[] = ["instagram", "telegram", "whatsapp", "bale", "eitaa", "rubika"];
 
-const errors: Record<string, string> = {
-  "invalid-input": "چند مورد از اطلاعات کامل یا درست نیست. برگرد و یک‌بار بررسی‌شون کن.",
-  "not-authenticated": "برای ادامه دوباره وارد حسابت شو.",
-  "retry-unavailable": "این درخواست دیگه قابل ارسال نیست. وضعیت تازه رو در حسابت ببین.",
-  "too-many": "تعداد درخواست‌ها زیاد شد. یک دقیقه صبر کن و دوباره تلاش کن.",
-  unavailable: "ارتباط برقرار نشد. اطلاعاتت روی همین فرم هست و می‌تونی دوباره تلاش کنی.",
-};
+function fieldName(name: string) {
+  return "registration-" + name;
+}
 
-function Choices({ legend, items, selected, onChange }: {
+function Field({ name, label, optional, wide, error, children }: {
+  name: string;
+  label: string;
+  optional?: boolean;
+  wide?: boolean;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={wide ? styles.wide : undefined}>
+      <label htmlFor={fieldName(name)}>{label}{optional && <small>اختیاری</small>}</label>
+      {children}
+      {error && <p className="reg-field-error" id={fieldName(name) + "-error"}>{error}</p>}
+    </div>
+  );
+}
+
+function Choices({ name, legend, items, selected, error }: {
+  name: string;
   legend: string;
   items: readonly (readonly [string, string])[];
   selected: string[];
-  onChange: (value: string[]) => void;
+  error?: string;
 }) {
   return (
-    <fieldset className={styles.choices}>
+    <fieldset className={styles.choices} aria-describedby={error ? fieldName(name) + "-error" : undefined}>
       <legend>{legend}</legend>
-      <div>{items.map(([key, text]) => (
-        <label key={key}>
-          <input type="checkbox" checked={selected.includes(key)} onChange={(event) => {
-            onChange(event.target.checked ? [...selected, key] : selected.filter(item => item !== key));
-          }} />
-          {text}
-        </label>
+      <input type="hidden" name={name + "_present"} value="yes" />
+      <div>{items.map(([key, title]) => (
+        <label key={key}><input type="checkbox" name={name} value={key} defaultChecked={selected.includes(key)} />{title}</label>
       ))}</div>
+      {error && <p className="reg-field-error" id={fieldName(name) + "-error"}>{error}</p>}
     </fieldset>
   );
 }
 
 export default function RegistrationWizard({
-  mode, citySlug, cities, categories, subcategories, userId, draft, retryId, signIn,
+  mode, citySlug, cities, categories, subcategories, state, rejectionReason, previousImage, retryId,
 }: Props) {
+  const { step, values, fieldErrors, error, done, requestId } = state;
   const online = mode === "online_shop";
-  const [step, setStep] = useState(0);
-  const [form, setForm] = useState({
-    name: draft?.name ?? "",
-    city_id: draft?.city_id ?? cities.find(city => city.slug === citySlug)?.id ?? cities[0]?.id ?? "",
-    category_id: draft?.category_id ?? (online ? categories.find(item => item.slug === "online-shops")?.id : undefined) ?? "",
-    subcategory_id: draft?.subcategory_id ?? "",
-    address: draft?.address ?? "",
-    phone: draft?.phone ?? "",
-    hours: draft?.hours ?? "",
-    short_description: draft?.short_description ?? "",
-    website_url: draft?.website_url ?? "",
-    neshan: draft?.neshan ?? "",
+  const action = submitRegistrationForm.bind(null, mode, citySlug, retryId ?? null);
+  const data = values as Record<string, string | string[] | undefined>;
+  const errors = fieldErrors as Record<string, string | undefined>;
+  const text = (key: string) => typeof data[key] === "string" ? data[key] as string : "";
+  const list = (key: string) => Array.isArray(data[key]) ? data[key] as string[] : [];
+  const city = cities.find(item => item.id === text("city_id")) ??
+    cities.find(item => item.slug === citySlug) ?? cities[0];
+  const onlineCategory = categories.find(item => item.slug === "online-shops");
+  const category = categories.find(item => item.id === text("category_id")) ?? (online ? onlineCategory : undefined);
+  const specialties = subcategories.filter(item => item.category_id === category?.id);
+  const registeredSpecialty = specialties.find(item => item.id === text("subcategory_id"));
+  const hasErrors = Boolean(error || Object.values(errors).some(Boolean));
+  const accessibility = (name: string) => ({
+    id: fieldName(name),
+    name,
+    "aria-invalid": errors[name] ? true as const : undefined,
+    "aria-describedby": errors[name] ? fieldName(name) + "-error" : undefined,
   });
-  const [shop, setShop] = useState({
-    sales_type: draft?.shop?.sales_type ?? "retail",
-    shipping_area: draft?.shop?.shipping_area ?? "",
-    shipping_methods: draft?.shop?.shipping_methods ?? [],
-    payment_methods: draft?.shop?.payment_methods ?? [],
-    specialty_category: draft?.shop?.specialty_category ?? "",
-  });
-  const [socialLinks, setSocialLinks] = useState<SocialLinks>(() => mergeSocialLinks(draft?.social_links));
-  const [extraNetworks, setExtraNetworks] = useState(false);
-  const [image, setImage] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [confirmation, setConfirmation] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState("");
-  const [authExpired, setAuthExpired] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const mounted = useRef(false);
-  const requestId = useRef("");
-  const uploaded = useRef<{ file: File; url: string } | null>(null);
-  const busy = useRef(false);
-  const options = subcategories.filter(item => item.category_id === form.category_id);
-  const categoryOptions = categories.filter(item => online ? item.slug === "online-shops" : item.slug !== "online-shops");
 
-  useEffect(() => {
-    if (!image) { setImagePreview(""); return; }
-    const url = URL.createObjectURL(image);
-    setImagePreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [image]);
-
-  useEffect(() => {
-    if (mounted.current) heading.current?.focus();
-    mounted.current = true;
-  }, [step, done]);
-
-  function setField<Key extends keyof typeof form>(key: Key, value: (typeof form)[Key]) {
-    setForm(current => ({ ...current, [key]: value, ...(key === "category_id" ? { subcategory_id: "" } : {}) }));
+  function input(name: string, label: string, options: InputHTMLAttributes<HTMLInputElement> & { optional?: boolean; wide?: boolean } = {}) {
+    const { optional, wide, ...attributes } = options;
+    return (
+      <Field name={name} label={label} optional={optional} wide={wide} error={errors[name]}>
+        <input {...accessibility(name)} defaultValue={text(name)} {...attributes} />
+      </Field>
+    );
   }
 
-  function setShopField<Key extends keyof typeof shop>(key: Key, value: (typeof shop)[Key]) {
-    setShop(current => ({ ...current, [key]: value }));
-  }
-
-  function advance() {
-    if (step === 0 && (!form.city_id || !form.category_id || form.name.trim().length < 2)) {
-      setError("نام، شهر و دستهٔ کسب‌وکار رو بررسی کن.");
-      return;
-    }
-    if (step === 0 && online && shop.specialty_category.trim().length < 2) {
-      setError("بنویس چه چیزی می‌فروشی.");
-      return;
-    }
-    if (step === 1) {
-      const hasContact = Object.values(socialLinks).some(value => value?.trim());
-      if (registrationPhone(form.phone).length < 8) {
-        setError("شماره تماس رو با کد شهر یا شماره موبایل وارد کن.");
-        return;
-      }
-      if (websiteLink(form.website_url) === null || websiteLink(form.neshan) === null) {
-        setError("نشانی سایت یا لینک نقشه رو بررسی کن.");
-        return;
-      }
-      if (online && ((!form.website_url.trim() && !hasContact) || !shop.shipping_methods.length ||
-          !shop.payment_methods.length || shop.shipping_area.trim().length < 2)) {
-        setError("راه سفارش، محدودهٔ ارسال، روش ارسال و روش پرداخت رو کامل کن.");
-        return;
-      }
-      if (!online && form.address.trim().length < 4) {
-        setError("نشانی کامل کسب‌وکار رو وارد کن.");
-        return;
-      }
-    }
-    setStep(current => current + 1);
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy.current) return;
-    setError("");
-    if (step < 2) {
-      advance();
-      return;
-    }
-    if (!confirmation) {
-      setError("برای ارسال، یک‌بار اطلاعات رو بررسی و تیک تأیید رو بزن.");
-      return;
-    }
-
-    requestId.current ||= crypto.randomUUID();
-    const input = {
-      business: { ...form, social_links: socialLinks, image_url: draft?.image_url },
-      shop: online ? shop : undefined,
-      retryId,
-      requestId: requestId.current,
-    };
-    if (!validateRegistration(input)) {
-      setError(errors["invalid-input"]);
-      return;
-    }
-
-    busy.current = true;
-    setSaving(true);
-    try {
-      if (image) {
-        if (uploaded.current?.file !== image) {
-          const result = await uploadOwnedBusinessImage(image, userId);
-          if (!result.url || result.error) {
-            setError("عکس بارگذاری نشد. برگرد و عکس دیگه‌ای انتخاب کن یا بدون عکس ادامه بده.");
-            return;
-          }
-          uploaded.current = { file: image, url: result.url };
-        }
-        input.business.image_url = uploaded.current.url;
-      }
-      const response = await fetch("/api/submit-business", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const result = await response.json();
-      if (!response.ok || result.status !== "pending") {
-        if (result.error === "not-authenticated") setAuthExpired(true);
-        setError(errors[result.error] ?? errors.unavailable);
-        return;
-      }
-      setDone(true);
-    } catch {
-      setError(errors.unavailable);
-    } finally {
-      setSaving(false);
-      busy.current = false;
-    }
-  }
-
-  function chooseImage(file?: File) {
-    if (!file) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
-      setError("عکس JPG، PNG یا WebP تا ۵ مگابایت انتخاب کن.");
-      return;
-    }
-    setError("");
-    setImage(file);
+  function network(key: SocialNetworkKey) {
+    const network = SOCIAL_NETWORKS.find(item => item.key === key);
+    return network ? (
+      <div key={key}>
+        {input(`social_${key}`, network.label, { dir: "ltr", maxLength: 250, placeholder: network.placeholder })}
+      </div>
+    ) : null;
   }
 
   if (done) return (
     <section className={styles.entry}>
       <span className={styles.successIcon} aria-hidden>✓</span>
-      <h2 tabIndex={-1} ref={heading}>درخواستت ثبت شد</h2>
+      <h2>درخواستت ثبت شد</h2>
       <p>پشتیبانی اطلاعات رو بررسی می‌کنه. نتیجه رو توی «حساب من» می‌بینی.</p>
-      <Link href="/account" className={styles.primary}>دیدن وضعیت درخواست <span aria-hidden>←</span></Link>
+      <a href="/account" className={styles.primary}>دیدن وضعیت درخواست <BeeroonIcon name="left" /></a>
+      <form action={action}>
+        <button type="submit" name="intent" value="new" className={styles.textButton}>ثبت کسب‌وکار دیگه</button>
+      </form>
     </section>
   );
 
   return (
-    <div className={styles.stepsLayout}>
+    <div className="reg-wizard">
       <ol className={styles.progress} aria-label="مرحله‌های ثبت کسب‌وکار">
-        {STAGES.map((title, index) => (
+        {stages.map((title, index) => (
           <li key={title} aria-current={index === step ? "step" : undefined} data-done={index < step}>
-            <span aria-hidden>{index < step ? "✓" : STEP_LABELS[index]}</span>{title}
+            <span aria-hidden>{index < step ? "✓" : numbers[index]}</span>{title}
           </li>
         ))}
       </ol>
-      {draft?.rejection_reason && <p className={styles.rejection}><strong>نظر پشتیبانی</strong>{draft.rejection_reason}</p>}
-      <form className={styles.form} onSubmit={submit}>
+      {rejectionReason && <p className={styles.rejection}><strong>نظر پشتیبانی</strong>{rejectionReason}</p>}
+      <form className={styles.form} action={action} noValidate>
+        <input type="hidden" name="request_id" value={requestId} />
+        <input type="hidden" name="form_step" value={step} />
+        {hasErrors && <p className={styles.error} role="alert">{error || "موارد مشخص‌شده رو بررسی کن و دوباره بزن."}</p>}
         {step === 0 && (
           <section>
-            <h2 ref={heading} tabIndex={-1}>کسب‌وکارت چیه؟</h2>
+            <h2>کسب‌وکارت چیه؟</h2>
             <div className={styles.fields}>
-              <label>نام کسب‌وکار<input required autoComplete="organization" maxLength={120} value={form.name} onChange={event => setField("name", event.target.value)} placeholder="مثلاً کافه نارنج" /></label>
-              <label>شهر<select required value={form.city_id} onChange={event => setField("city_id", event.target.value)}>
-                <option value="" disabled>شهر رو انتخاب کن</option>
-                {cities.map(city => <option key={city.id} value={city.id}>{city.name}</option>)}
-              </select></label>
-              {!online && <label>دستهٔ کسب‌وکار<select required value={form.category_id} onChange={event => setField("category_id", event.target.value)}>
-                <option value="" disabled>دسته رو انتخاب کن</option>
-                {categoryOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select></label>}
-              {options.length > 0 && <label>زمینهٔ دقیق‌تر <small>اختیاری</small><select value={form.subcategory_id} onChange={event => setField("subcategory_id", event.target.value)}>
-                <option value="">همین دسته کافیه</option>
-                {options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select></label>}
-              {online && <label className={styles.wide}>چی می‌فروشی؟<input required maxLength={120} value={shop.specialty_category} onChange={event => setShopField("specialty_category", event.target.value)} placeholder="مثلاً لباس بچه یا شمع دست‌ساز" /></label>}
-              <label className={styles.wide}>معرفی کوتاه <small>اختیاری</small><textarea maxLength={240} rows={3} value={form.short_description} onChange={event => setField("short_description", event.target.value)} placeholder="یک جمله دربارهٔ کاری که انجام می‌دی" /></label>
+              {input("name", "نام کسب‌وکار", { required: true, autoComplete: "organization", maxLength: 100, placeholder: "مثلاً کافه نارنج", wide: true })}
+              <Field name="city_id" label="شهر" error={errors.city_id}>
+                <select {...accessibility("city_id")} defaultValue={city?.id ?? ""} required>
+                  <option value="" disabled>شهر رو انتخاب کن</option>
+                  {cities.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </Field>
+              {online ? (
+                <input type="hidden" name="category_id" value={onlineCategory?.id ?? ""} />
+              ) : (
+                <Field name="category_id" label="دستهٔ کسب‌وکار" error={errors.category_id}>
+                  <select {...accessibility("category_id")} defaultValue={category?.id ?? ""} required>
+                    <option value="" disabled>دسته رو انتخاب کن</option>
+                    {categories.filter(item => item.slug !== "online-shops").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </Field>
+              )}
+              {online && input("specialty_category", "چی می‌فروشی؟", { required: true, maxLength: 120, placeholder: "مثلاً لباس بچه یا شمع دست‌ساز", wide: true })}
+              <Field name="short_description" label="معرفی کوتاه" optional wide error={errors.short_description}>
+                <textarea {...accessibility("short_description")} defaultValue={text("short_description")} rows={2} maxLength={180} placeholder="یک جمله دربارهٔ کسب‌وکارت" />
+              </Field>
             </div>
           </section>
         )}
         {step === 1 && (
           <section>
-            <h2 ref={heading} tabIndex={-1}>{online ? "سفارش رو چطور می‌گیری؟" : "مشتری چطور پیدات کنه؟"}</h2>
+            <h2>{online ? "چطور ازت سفارش بدن؟" : "چطور پیدات کنن؟"}</h2>
             <div className={styles.fields}>
-              <label>شماره تماس<input required type="tel" autoComplete="tel" dir="ltr" maxLength={26} value={form.phone} onChange={event => setField("phone", event.target.value)} placeholder="0912 000 0000" /></label>
+              {input("phone", "شماره تماس", { required: true, type: "tel", autoComplete: "tel", dir: "ltr", maxLength: 26, placeholder: "۰۹۱۲ ۰۰۰ ۰۰۰۰" })}
               {online ? (
-                <label>سایت سفارش <small>اگر داری</small><input inputMode="url" dir="ltr" maxLength={600} value={form.website_url} onChange={event => setField("website_url", event.target.value)} placeholder="example.ir" /></label>
+                input("website_url", "سایت سفارش", { optional: true, inputMode: "url", dir: "ltr", maxLength: 350, placeholder: "example.ir" })
               ) : (
                 <>
-                  <label>ساعت کاری <small>اختیاری</small><input maxLength={120} value={form.hours} onChange={event => setField("hours", event.target.value)} placeholder="مثلاً شنبه تا پنجشنبه، ۱۰ تا ۲۰" /></label>
-                  <label className={styles.wide}>نشانی<input required autoComplete="street-address" maxLength={300} value={form.address} onChange={event => setField("address", event.target.value)} placeholder="خیابان، کوچه، پلاک" /></label>
+                  {input("hours", "ساعت کاری", { optional: true, maxLength: 120, placeholder: "مثلاً ۱۰ تا ۲۰" })}
+                  {input("address", "نشانی", { required: true, autoComplete: "street-address", maxLength: 300, placeholder: "خیابان، کوچه، پلاک", wide: true })}
                 </>
               )}
+              {specialties.length ? (
+                <Field name="subcategory_id" label="زمینهٔ دقیق‌تر" error={errors.subcategory_id} optional wide>
+                  <select {...accessibility("subcategory_id")} defaultValue={registeredSpecialty?.id ?? ""}>
+                    <option value="">همین دسته کافیه</option>
+                    {specialties.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </Field>
+              ) : <input type="hidden" name="subcategory_id" value="" />}
             </div>
-            <details className={styles.details} open={online || undefined}>
-              <summary>{online ? "لینک پیج، کانال یا پیام‌رسان" : "سایت، نقشه و شبکه‌های اجتماعی (اختیاری)"}</summary>
-              {online && <p>لینک سایت یا یکی از شبکه‌های اجتماعی رو وارد کن تا مشتری بدونه کجا سفارش بده.</p>}
+            <details className={styles.details} open={online || Boolean(errors.neshan || errors.website_url || Object.keys(errors).some(key => key.startsWith("social_")))}>
+              <summary>{online ? "پیج یا کانال سفارش" : "سایت، نقشه و شبکه‌های اجتماعی"}</summary>
+              {online && <p>برای سفارش، سایت یا دست‌کم یکی از راه‌های ارتباطی زیر رو وارد کن.</p>}
               <div className={styles.fields}>
-                {!online && <>
-                  <label>لینک راه‌یابی<input inputMode="url" dir="ltr" maxLength={600} value={form.neshan} onChange={event => setField("neshan", event.target.value)} placeholder="neshan.org/…" /></label>
-                  <label>سایت<input inputMode="url" dir="ltr" maxLength={600} value={form.website_url} onChange={event => setField("website_url", event.target.value)} placeholder="example.ir" /></label>
-                </>}
-                {SOCIAL_NETWORKS.filter(item => extraNetworks || SELECTED_NETWORKS.includes(item.key) || socialLinks[item.key]).map(item => (
-                  <label key={item.key}>{item.label}<input dir="ltr" maxLength={250} placeholder={item.placeholder} value={socialLinks[item.key] ?? ""} onChange={event => setSocialLinks(current => ({ ...current, [item.key]: event.target.value }))} /></label>
-                ))}
+                {!online && (
+                  <>
+                    {input("neshan", "لینک مسیریابی", { inputMode: "url", dir: "ltr", maxLength: 350, placeholder: "neshan.org/…" })}
+                    {input("website_url", "سایت", { inputMode: "url", dir: "ltr", maxLength: 350, placeholder: "example.ir" })}
+                  </>
+                )}
+                {commonNetworks.map(network)}
               </div>
-              <button className={styles.textButton} type="button" onClick={() => setExtraNetworks(value => !value)}>{extraNetworks ? "شبکه‌های کمتر" : "دیدن شبکه‌های بیشتر"}</button>
+              <details className={styles.details} open={SOCIAL_NETWORKS.some(item => !commonNetworks.includes(item.key) && Boolean(errors[`social_${item.key}`]))}>
+                <summary>راه‌های ارتباطی بیشتر</summary>
+                <div className={styles.fields}>{SOCIAL_NETWORKS.filter(item => !commonNetworks.includes(item.key)).map(item => network(item.key))}</div>
+              </details>
             </details>
             {online && (
               <>
                 <div className={styles.fields}>
-                  <label>کجا ارسال می‌کنی؟<input required maxLength={180} value={shop.shipping_area} onChange={event => setShopField("shipping_area", event.target.value)} placeholder="مثلاً سراسر ایران" /></label>
-                  <label>روش فروش<select value={shop.sales_type} onChange={event => setShopField("sales_type", event.target.value)}>
-                    <option value="retail">خرده‌فروشی</option><option value="wholesale">عمده‌فروشی</option><option value="both">عمده و خرده</option>
-                  </select></label>
+                  {input("shipping_area", "کجا ارسال می‌کنی؟", { required: true, maxLength: 180, placeholder: "مثلاً سراسر ایران" })}
+                  <Field name="sales_type" label="روش فروش" error={errors.sales_type}>
+                    <select {...accessibility("sales_type")} defaultValue={text("sales_type") || "retail"}>
+                      <option value="retail">خرده‌فروشی</option><option value="wholesale">عمده‌فروشی</option><option value="both">عمده و خرده</option>
+                    </select>
+                  </Field>
                 </div>
-                <Choices legend="روش ارسال" items={SHIPPING_OPTIONS} selected={shop.shipping_methods} onChange={value => setShopField("shipping_methods", value)} />
-                <Choices legend="روش پرداخت" items={PAYMENT_OPTIONS} selected={shop.payment_methods} onChange={value => setShopField("payment_methods", value)} />
+                <Choices name="shipping_methods" legend="روش ارسال" items={SHIPPING_OPTIONS} selected={list("shipping_methods")} error={errors.shipping_methods} />
+                <Choices name="payment_methods" legend="روش پرداخت" items={PAYMENT_OPTIONS} selected={list("payment_methods")} error={errors.payment_methods} />
               </>
             )}
-            <div className={styles.photo}>
-              {(imagePreview || draft?.image_url) && <img src={imagePreview || draft?.image_url || ""} alt="پیش‌نمایش عکس کسب‌وکار" />}
-              <div>
-                <label>عکس کسب‌وکار <small>اختیاری</small><input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => chooseImage(event.target.files?.[0])} /></label>
-                {image && <button type="button" className={styles.textButton} onClick={() => setImage(null)}>برداشتن عکس انتخابی</button>}
-              </div>
-            </div>
           </section>
         )}
         {step === 2 && (
           <section>
-            <h2 ref={heading} tabIndex={-1}>قبل از ارسال یه نگاه بنداز</h2>
+            <h2>اطلاعات درسته؟</h2>
             <dl className={styles.review}>
-              <div><dt>نام</dt><dd>{form.name}</dd></div>
-              <div><dt>شهر</dt><dd>{cities.find(city => city.id === form.city_id)?.name}</dd></div>
-              <div><dt>دسته</dt><dd>{categories.find(item => item.id === form.category_id)?.name}</dd></div>
-              <div><dt>شماره تماس</dt><dd dir="ltr">{form.phone}</dd></div>
-              <div><dt>{online ? "محدودهٔ ارسال" : "نشانی"}</dt><dd>{online ? shop.shipping_area : form.address}</dd></div>
+              <div><dt>نام</dt><dd>{text("name")}</dd></div>
+              <div><dt>شهر</dt><dd>{city?.name}</dd></div>
+              <div><dt>دسته</dt><dd>{category?.name}{registeredSpecialty ? " / " + registeredSpecialty.name : ""}</dd></div>
+              <div><dt>شماره تماس</dt><dd dir="ltr">{text("phone")}</dd></div>
+              <div><dt>{online ? "محدودهٔ ارسال" : "نشانی"}</dt><dd>{text(online ? "shipping_area" : "address")}</dd></div>
             </dl>
-            <p className={styles.hint}>بعد از تأیید پشتیبانی، این اطلاعات برای همه در بیرون قابل دیدنه.</p>
-            <label className={styles.consent}><input type="checkbox" checked={confirmation} onChange={event => setConfirmation(event.target.checked)} /> اطلاعات درسته و اجازهٔ انتشارش رو دارم.</label>
+            <div className={styles.photo}>
+              {previousImage && <img src={previousImage} alt="عکس ثبت‌شدهٔ کسب‌وکار" />}
+              <Field name="photo" label="عکس کسب‌وکار" optional error={errors.photo}>
+                <input {...accessibility("photo")} aria-describedby={errors.photo ? fieldName("photo") + "-error" : "photo-hint"} type="file" accept="image/jpeg,image/png,image/webp" />
+                <p className="reg-photo-hint" id="photo-hint">JPG، PNG یا WebP تا ۳ مگابایت</p>
+              </Field>
+            </div>
+            <p className={styles.hint}>با تأیید پشتیبانی، اطلاعات کسب‌وکارت در بیرون نمایش داده می‌شه.</p>
+            <label className={styles.consent} htmlFor={fieldName("confirmation")}>
+              <input {...accessibility("confirmation")} type="checkbox" value="yes" />اطلاعات درسته و اجازهٔ انتشارش رو دارم.
+            </label>
+            {errors.confirmation && <p className="reg-field-error" id={fieldName("confirmation") + "-error"}>{errors.confirmation}</p>}
           </section>
         )}
-        {error && <p className={styles.error} role="alert">{error}{authExpired && <> <Link href={signIn}>ورود دوباره</Link></>}</p>}
         <div className={styles.actions}>
-          {step > 0 && <button type="button" className={styles.secondary} disabled={saving} onClick={() => {
-            setConfirmation(false);
-            setError("");
-            setStep(value => value - 1);
-          }}>مرحلهٔ قبل</button>}
-          <button type="submit" className={styles.primary} disabled={saving} aria-busy={saving}>
-            {saving ? "در حال ارسال…" : step === 2 ? "ارسال برای بررسی" : "مرحلهٔ بعد"}
-            {!saving && <span aria-hidden>←</span>}
+          <button type="submit" className={styles.primary} name="intent" value={step === 2 ? "submit" : "next"}>
+            {step === 2 ? "ارسال برای بررسی" : "مرحلهٔ بعد"} <BeeroonIcon name="left" />
           </button>
+          {step > 0 && <button type="submit" className={styles.secondary} name="intent" value="back">قبلی</button>}
         </div>
       </form>
     </div>

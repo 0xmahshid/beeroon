@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import styles from "@/components/RegistrationWizard.module.css";
+import { registrationClasses as styles, registrationStyles } from "@/components/registration-styles";
 
 export const metadata: Metadata = { title: "حریم خصوصی بیرون" };
 
 export default function PrivacyPage() {
   return (
     <div className={styles.shell}>
+      <style>{registrationStyles}</style>
       <article className={styles.body}>
         <Link className={styles.textButton} href="/">‹ صفحهٔ اصلی</Link>
         <header className={styles.intro}>
