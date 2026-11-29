@@ -146,6 +146,8 @@ export const registrationStyles = `
 .reg-details .reg-fields { margin-block-start: 12px; }
 .reg-details p, .reg-hint { color: var(--form-muted); font-size: .92rem; line-height: 1.75; }
 .reg-details + .reg-fields { margin-block-start: 15px; }
+.reg-phone-privacy { margin-block-start: 13px; background: #eef6f2; border: 1px solid #d2e7df; padding: 12px 14px; border-radius: 12px; }
+.reg-phone-privacy p { margin: 0; font-size: .91rem; line-height: 1.7; color: var(--form-muted); }
 .reg-textButton { display: inline-block; padding: 7px 0; color: #404e88; font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
 .reg-choices div { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 7px; }
 .reg-choices label {

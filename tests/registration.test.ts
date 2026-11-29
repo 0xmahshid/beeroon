@@ -18,6 +18,13 @@ describe("business registration", () => {
     expect(validateRegistration({ business: { ...business, address: "" }, requestId: ids.request })).toBeNull();
   });
 
+  it("preserves an explicit phone privacy choice and rejects ambiguous values", () => {
+    const input = (show_phone: unknown) => validateRegistration({ business: { ...business, show_phone }, requestId: ids.request });
+    expect(input(false)?.business.show_phone).toBe(false);
+    expect(input(true)?.business.show_phone).toBe(true);
+    expect(input("false")).toBeNull();
+  });
+
   it("requires an order channel and valid shipping and payment selections for online shops", () => {
     const shop = {
       sales_type: "retail", shipping_area: "ایران", specialty_category: "شمع دست‌ساز",

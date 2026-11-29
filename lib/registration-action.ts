@@ -13,6 +13,7 @@ const basicLengths = {
   name: 100, city_id: 46, category_id: 36, subcategory_id: 36, short_description: 180,
   phone: 26, address: 300, hours: 120, website_url: 350, neshan: 350,
   specialty_category: 120, sales_type: 10, shipping_area: 180,
+  show_phone: 3,
 };
 const fields = Object.keys(basicLengths) as (keyof typeof basicLengths)[];
 type TextField = (typeof fields)[number] | SocialField;
@@ -108,6 +109,7 @@ export function readRegistrationValues(form: FormData, previous: RegistrationFor
   const values = { ...previous };
   const overflow: RegistrationFormState["fieldErrors"] = {};
   for (const field of fields) readField(field, basicLengths[field]);
+  if (form.has("show_phone_present")) values.show_phone = form.get("show_phone") === "yes" ? "yes" : "no";
   for (const network of SOCIAL_NETWORKS) readField(`social_${network.key}`, 250);
   const choices = [
     ["shipping_methods", SHIPPING_OPTIONS],
@@ -179,9 +181,9 @@ export function validateRegistrationStep(values: RegistrationFormValues, mode: R
 export function buildRegistrationInput(
   values: RegistrationFormValues, mode: RegistrationActionMode, requestId: string, retryId: string | null, imageUrl?: string | null,
 ) {
-  const { specialty_category, sales_type, shipping_area, shipping_methods, payment_methods, ...rest } = values;
+  const { specialty_category, sales_type, shipping_area, shipping_methods, payment_methods, show_phone, ...rest } = values;
   return {
-    business: { ...rest, social_links: readSocialLinks(values), image_url: imageUrl },
+    business: { ...rest, show_phone: show_phone === "yes", social_links: readSocialLinks(values), image_url: imageUrl },
     shop: mode === "online_shop" ? { specialty_category, sales_type, shipping_area, shipping_methods, payment_methods } : undefined,
     retryId: retryId ?? undefined,
     requestId,

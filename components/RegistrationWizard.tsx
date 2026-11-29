@@ -81,6 +81,7 @@ export default function RegistrationWizard({
   const specialties = subcategories.filter(item => item.category_id === category?.id);
   const registeredSpecialty = specialties.find(item => item.id === text("subcategory_id"));
   const hasErrors = Boolean(error || Object.values(errors).some(Boolean));
+  const publicPhone = text("show_phone") === "yes";
   const accessibility = (name: string) => ({
     id: fieldName(name),
     name,
@@ -158,6 +159,11 @@ export default function RegistrationWizard({
                 <textarea {...accessibility("short_description")} defaultValue={text("short_description")} rows={2} maxLength={180} placeholder="یک جمله دربارهٔ کسب‌وکارت" />
               </Field>
             </div>
+            <details className={styles.details}>
+              <summary>چه اطلاعاتی منتشر می‌شه؟</summary>
+              <p>بعد از تأیید، نام، شهر، نشانی کسب‌وکار، توضیح، عکس و راه‌های ارتباطی که وارد می‌کنی روی صفحهٔ عمومی میاد. نمایش شمارهٔ تماس رو در مرحلهٔ بعد خودت انتخاب می‌کنی.</p>
+              <a className={styles.textButton} href="/privacy#verification">روش بررسی پشتیبانی</a>
+            </details>
           </section>
         )}
         {step === 1 && (
@@ -181,6 +187,11 @@ export default function RegistrationWizard({
                   </select>
                 </Field>
               ) : <input type="hidden" name="subcategory_id" value="" />}
+            </div>
+            <div className="reg-phone-privacy">
+              <p>پشتیبانی از این شماره برای بررسی درخواست استفاده می‌کنه. نمایش عمومی‌اش اختیاریه.</p>
+              <input type="hidden" name="show_phone_present" value="yes" />
+              <label className={styles.consent}><input type="checkbox" name="show_phone" value="yes" defaultChecked={publicPhone} /> شمارهٔ تماس در صفحهٔ عمومی نمایش داده بشه.</label>
             </div>
             <details className={styles.details} open={online || Boolean(errors.neshan || errors.website_url || Object.keys(errors).some(key => key.startsWith("social_")))}>
               <summary>{online ? "پیج یا کانال سفارش" : "سایت، نقشه و شبکه‌های اجتماعی"}</summary>
@@ -223,6 +234,7 @@ export default function RegistrationWizard({
               <div><dt>شهر</dt><dd>{city?.name}</dd></div>
               <div><dt>دسته</dt><dd>{category?.name}{registeredSpecialty ? " / " + registeredSpecialty.name : ""}</dd></div>
               <div><dt>شماره تماس</dt><dd dir="ltr">{text("phone")}</dd></div>
+              <div><dt>نمایش شماره</dt><dd>{publicPhone ? "عمومی بعد از تأیید" : "خصوصی، برای پشتیبانی"}</dd></div>
               <div><dt>{online ? "محدودهٔ ارسال" : "نشانی"}</dt><dd>{text(online ? "shipping_area" : "address")}</dd></div>
             </dl>
             <div className={styles.photo}>

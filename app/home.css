@@ -26,6 +26,35 @@
   pointer-events: none;
 }
 .b-hero-content { position: relative; z-index: 1; }
+.b-welcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 11px;
+  color: #384f6d;
+  font-size: .9rem;
+  font-weight: 790;
+}
+.b-welcome-pin {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border-radius: 11px;
+  background: #fff5da;
+  color: var(--b-coral-dark);
+}
+.b-welcome-pin svg { width: 21px; height: 21px; }
+.b-welcome-pin circle { fill: #ffc89e; }
+@media (prefers-reduced-motion: no-preference) {
+  .b-welcome-pin svg { animation: b-welcome-arrive .44s cubic-bezier(.2, .75, .28, 1) both; }
+  @keyframes b-welcome-arrive {
+    0% { transform: translateY(-6px) rotate(15deg); }
+    66% { transform: translateY(2px) rotate(-6deg); }
+    100% { transform: translateY(0) rotate(0); }
+  }
+}
 .b-hero h1 { font-size: clamp(32px, 4.3vw, 58px); font-weight: 950; line-height: 1.35; }
 .b-hero h1 span {
   display: inline-block;
@@ -98,6 +127,8 @@
 }
 @media (max-width: 685px) {
   .b-hero { grid-template-columns: minmax(0, 1fr); gap: 21px; padding: clamp(16px, 4.6vw, 28px); }
+  .b-welcome { margin-block-end: 8px; }
+  .b-welcome-pin { width: 28px; height: 28px; }
   .b-hero h1 { font-size: clamp(30px, 8.3vw, 45px); }
   .b-hero-description { margin-block-start: 8px; }
   .b-hero-search { margin-block-start: 15px; }

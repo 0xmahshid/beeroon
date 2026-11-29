@@ -5,6 +5,7 @@ export type OwnedBusinessFields = {
   name: string;
   city_id: string;
   phone: string;
+  show_phone?: boolean;
   category_id?: string | null;
   subcategory_id?: string | null;
   address?: string | null;
@@ -29,6 +30,7 @@ export type BusinessSubmissionInput = {
 
 export type OwnedBusinessDraft = OwnedBusinessFields & {
   id: string;
+  show_phone: boolean;
   business_type: Business["business_type"];
   rejection_reason: string | null;
   shop: OwnedShopFields | null;

@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleTelegramUpdate, notifyAdminOfBusiness, REJECTION_NOTE, telegramCodeDigest } from "../lib/telegram-moderation";
+import { readAdminCallback } from "../lib/telegram-admin";
 import { type TelegramConfig, verifyTelegramSecret } from "../lib/telegram";
 
-const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
-vi.mock("../lib/supabase-service", () => ({ createSupabaseServiceClient: () => ({ from, rpc }) }));
+const { from, rpc, listUsers, getUserById, updateUserById } = vi.hoisted(() => ({
+  from: vi.fn(), rpc: vi.fn(), listUsers: vi.fn(), getUserById: vi.fn(), updateUserById: vi.fn(),
+}));
+vi.mock("../lib/supabase-service", () => ({
+  createSupabaseServiceClient: () => ({ from, rpc, auth: { admin: { listUsers, getUserById, updateUserById } } }),
+}));
 
 const config: TelegramConfig = { token: "123456:fictitious_test_token_only", secret: "a".repeat(32), adminId: "17542", username: "SampleBot" };
 const administrator = Number(config.adminId);
 const businessId = "12345678-1234-5678-9234-567812345678";
+const reviewPhone = "09120000000";
 const outbound = vi.fn();
 
 function databaseRow(data: object | null) {
@@ -18,12 +24,20 @@ function databaseRow(data: object | null) {
   };
 }
 
-function press(action: "a" | "r", actorId = administrator, chatType = "private", version = 1) {
+function press(action: "a" | "r", actorId = administrator, chatType = "private", version = 1, text = "review-card") {
+  return button(`review:${action}:${businessId}:${version}`, actorId, chatType, text);
+}
+
+function button(data: string, actorId = administrator, chatType = "private", text = "review-card") {
   return { callback_query: {
     id: "telegram-test-callback", from: { id: actorId },
-    message: { chat: { id: administrator, type: chatType }, message_id: 15, text: "review-card" },
-    data: `review:${action}:${businessId}:${version}`,
+    message: { chat: { id: administrator, type: chatType }, message_id: 15, text },
+    data,
   } };
+}
+
+function message(text: string, actorId = administrator, chatType = "private") {
+  return { message: { chat: { id: actorId, type: chatType }, from: { id: actorId }, text } };
 }
 
 function methods(method: string) {
@@ -52,18 +66,36 @@ describe("Telegram moderation", () => {
     expect(verifyTelegramSecret("á".repeat(32), config.secret)).toBe(false);
   });
 
-  it("posts two revision-specific buttons to the administrator's chat", async () => {
+  it("posts the manual in-person checklist and private phone to the administrator's protected chat", async () => {
     from.mockReturnValue(databaseRow({
-      id: businessId, name: "قهوه‌خانه", city_id: "mashhad", business_type: "physical",
-      business_reviews: { version: 3 },
+      id: businessId, name: "قهوه‌خانه", city_id: "mashhad", business_type: "physical", phone: "05120000000",
+      business_reviews: { version: 3, verification_phone: reviewPhone },
     }));
     expect(await notifyAdminOfBusiness(businessId)).toBe(true);
     const [card] = methods("sendMessage");
     expect(card.chat_id).toBe(config.adminId);
     expect(card.text).toContain("مشهد");
+    expect(card.text).toContain(`شمارهٔ خصوصی بررسی: ${reviewPhone}`);
+    expect(card.text).toContain("شمارهٔ تماس عمومی: 05120000000");
+    expect(card.text).toContain("نشانی را با موقعیت روی نقشه");
+    expect(card.protect_content).toBe(true);
     expect(card.reply_markup.inline_keyboard[0].map((button: { callback_data: string }) => button.callback_data))
       .toEqual([`review:a:${businessId}:3`, `review:r:${businessId}:3`]);
     expect(card.parse_mode).toBeUndefined();
+  });
+
+  it("checks the online store and ordering methods, using an official contact for old applications", async () => {
+    from.mockReturnValue(databaseRow({
+      id: businessId, name: "فروشگاه نمونه", city_id: "mashhad", business_type: "online_shop",
+      business_reviews: [{ version: 2, verification_phone: null }],
+      online_shop_details: [{ website_url: "https://example.com/shop", shipping_area: "مشهد" }],
+    }));
+    expect(await notifyAdminOfBusiness(businessId)).toBe(true);
+    const [card] = methods("sendMessage");
+    expect(card.text).toContain("از راه تماس رسمی کسب‌وکار");
+    expect(card.text).toContain("روش سفارش و ارسال");
+    expect(card.text).toContain("https://example.com/shop");
+    expect(card.text).not.toContain("شمارهٔ خصوصی بررسی:");
   });
 
   it("ignores decision requests from other users or group chats", async () => {
@@ -75,11 +107,15 @@ describe("Telegram moderation", () => {
 
   it("publishes a pending request through the versioned review operation", async () => {
     rpc.mockResolvedValue({ data: "approved", error: null });
-    await handleTelegramUpdate(config, press("a", administrator, "private", 4));
+    await handleTelegramUpdate(config, press("a", administrator, "private", 4,
+      `فروشگاه\nشمارهٔ خصوصی بررسی: ${reviewPhone}\nشمارهٔ تماس عمومی: 05120000000`));
     expect(rpc).toHaveBeenCalledWith("review_business", {
       p_business_id: businessId, p_version: 4, p_status: "approved", p_rejection_reason: null,
     });
-    expect(methods("editMessageText")[0].reply_markup.inline_keyboard).toEqual([]);
+    const [archived] = methods("editMessageText");
+    expect(archived.reply_markup.inline_keyboard).toEqual([]);
+    expect(archived.text).toContain("05120000000");
+    expect(archived.text).not.toContain(reviewPhone);
     expect(methods("sendMessage")).toHaveLength(0);
   });
 
@@ -112,5 +148,117 @@ describe("Telegram moderation", () => {
     expect(methods("editMessageText")[0].reply_markup.inline_keyboard).toEqual([]);
     expect(methods("sendMessage")).toHaveLength(0);
     expect(from).not.toHaveBeenCalled();
+  });
+});
+
+describe("Telegram management keyboard", () => {
+  it("opens only for the configured admin in a private chat", async () => {
+    await handleTelegramUpdate(config, message("/start"));
+    await handleTelegramUpdate(config, message("/start", 3001));
+    await handleTelegramUpdate(config, message("/pending", administrator, "group"));
+    const [adminReply, memberReply] = methods("sendMessage");
+    expect(methods("sendMessage")).toHaveLength(2);
+    expect(adminReply.protect_content).toBe(true);
+    expect(adminReply.reply_markup.keyboard.flat().map((key: { text: string }) => key.text))
+      .toEqual(["در انتظار بررسی", "منتشرشده‌ها", "ردشده‌ها", "کسب‌وکارهای حذف‌شده", "حساب‌ها", "حساب‌های حذف‌شده", "آمار", "منوی مدیریت"]);
+    expect(memberReply.reply_markup).toBeUndefined();
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("shows a bounded public-listing page without pulling private contact data", async () => {
+    const data = Array.from({ length: 4 }, (_, i) => ({
+      id: businessId, name: `listing-${i}`, business_type: "physical", city_id: "mashhad", business_reviews: { version: 4 },
+    }));
+    const range = vi.fn().mockResolvedValue({ data, error: null });
+    const rows = { order: () => rows, range };
+    const eq = vi.fn().mockReturnValue(rows);
+    const select = vi.fn().mockReturnValue({ eq });
+    from.mockReturnValue({ select });
+    await handleTelegramUpdate(config, button("menu:published:2"));
+    expect(range).toHaveBeenCalledWith(3, 6);
+    expect(eq).toHaveBeenCalledWith("status", "approved");
+    expect(select.mock.calls[0][0]).not.toContain("verification_phone");
+    const cards = methods("sendMessage");
+    expect(cards).toHaveLength(4);
+    expect(cards[0].reply_markup.inline_keyboard[0][0].callback_data).toBe(`mod:ask:${businessId}:4`);
+    expect(cards[3].reply_markup.inline_keyboard[0].map((button: { callback_data: string }) => button.callback_data))
+      .toEqual(["menu:published:1", "menu:published:3"]);
+    expect(readAdminCallback("menu:published:501")).toBeNull();
+    expect(readAdminCallback("menu:__proto__:2")).toBeNull();
+  });
+
+  it("requires a second authorized confirmation to pause public visibility", async () => {
+    await handleTelegramUpdate(config, button(`mod:ask:${businessId}:4`));
+    const [confirmation] = methods("sendMessage");
+    expect(confirmation.reply_markup.inline_keyboard[0][0].callback_data).toBe(`mod:pause:${businessId}:4`);
+    expect(rpc).not.toHaveBeenCalled();
+    await handleTelegramUpdate(config, button(`mod:pause:${businessId}:4`, 3001));
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValue({ data: "stale", error: null });
+    await handleTelegramUpdate(config, button(`mod:pause:${businessId}:4`));
+    expect(rpc).toHaveBeenCalledWith("manage_business_review", {
+      p_business_id: businessId, p_version: 4, p_action: "pause",
+      p_rejection_reason: expect.stringContaining("نمایش عمومی"),
+    });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("requeues only the specified revision", async () => {
+    rpc.mockResolvedValue({ data: "pending", error: null });
+    from.mockReturnValue(databaseRow({
+      id: businessId, name: "فروشگاه نمونه", business_type: "physical",
+      business_reviews: { version: 6, verification_phone: reviewPhone },
+    }));
+    await handleTelegramUpdate(config, button(`mod:redo:${businessId}:5`));
+    expect(rpc).toHaveBeenCalledWith("manage_business_review", {
+      p_business_id: businessId, p_version: 5, p_action: "requeue", p_rejection_reason: null,
+    });
+    expect(methods("sendMessage")[0].reply_markup.inline_keyboard[0][0].callback_data)
+      .toBe(`review:a:${businessId}:6`);
+  });
+
+  it("masks member email addresses and identifies Telegram sign-ins by app metadata", async () => {
+    listUsers.mockResolvedValue({ data: { users: [
+      { id: businessId, email: "person@example.com", created_at: "2026-11-20", app_metadata: {} },
+      { id: businessId, email: "member-nonce@account.beeroon.invalid", created_at: "2026-11-21", app_metadata: { beeroon_login: "telegram" } },
+    ], nextPage: null, lastPage: 1 }, error: null });
+    await handleTelegramUpdate(config, message("/accounts"));
+    const [accounts] = methods("sendMessage");
+    expect(accounts.text).not.toMatch(/person|example\.com|member-nonce|account\.beeroon/);
+    expect(accounts.text).toContain("p•••@•••");
+    expect(accounts.text).toContain("ورود با تلگرام");
+    expect(accounts.protect_content).toBe(true);
+    expect(listUsers).toHaveBeenCalledTimes(1);
+    expect(listUsers).toHaveBeenCalledWith({ page: 1, perPage: 6 });
+  });
+
+  it("asks for explicit confirmation before blocking or restoring later sign-ins", async () => {
+    from.mockReturnValue(databaseRow(null));
+    getUserById.mockResolvedValue({ data: { user: { id: businessId, app_metadata: {} } }, error: null });
+    updateUserById.mockResolvedValue({ error: null });
+    await handleTelegramUpdate(config, button(`acct:ask:b:${businessId}`));
+    const [confirmation] = methods("sendMessage");
+    expect(confirmation.reply_markup.inline_keyboard[0].map((item: { callback_data: string }) => item.callback_data))
+      .toEqual([`acct:do:b:${businessId}`, "mod:cancel"]);
+    expect(updateUserById).not.toHaveBeenCalled();
+    await handleTelegramUpdate(config, button(`acct:do:b:${businessId}`));
+    expect(updateUserById).toHaveBeenCalledWith(businessId, { ban_duration: "87600h" });
+    getUserById.mockResolvedValue({ data: { user: {
+      id: businessId, app_metadata: {}, banned_until: "2200-01-01T00:00:00Z",
+    } }, error: null });
+    await handleTelegramUpdate(config, button(`acct:do:u:${businessId}`));
+    expect(updateUserById).toHaveBeenLastCalledWith(businessId, { ban_duration: "none" });
+  });
+
+  it("protects web admins and the configured bot owner's accounts", async () => {
+    from.mockReturnValue(databaseRow(null));
+    getUserById.mockResolvedValue({ data: { user: { id: businessId, app_metadata: { role: "admin" } } }, error: null });
+    await handleTelegramUpdate(config, button(`acct:do:b:${businessId}`));
+    getUserById.mockResolvedValue({ data: { user: { id: businessId, app_metadata: {} } }, error: null });
+    from.mockImplementation((table) => databaseRow(table === "telegram_account_links" ? { user_id: businessId } : null));
+    await handleTelegramUpdate(config, button(`acct:do:b:${businessId}`));
+    expect(updateUserById).not.toHaveBeenCalled();
+    expect(methods("answerCallbackQuery").map((response) => response.text))
+      .toEqual(["تغییر ورود حساب مدیر مجاز نیست.", "تغییر ورود حساب مدیر مجاز نیست."]);
   });
 });

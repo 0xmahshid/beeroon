@@ -49,8 +49,12 @@ export default function HomeDiscovery({ cities, city, neighborhood, categorySlug
       <section className="b-wrap b-intro" aria-labelledby="home-heading">
         <div className="b-hero">
           <div className="b-hero-content">
+            <p className="b-welcome">
+              <span className="b-welcome-pin" aria-hidden="true"><BeeroonIcon name="pin" /></span>
+              سلام، به بیرون خوش اومدی!
+            </p>
             <h1 id="home-heading">قبل از بیرون رفتن،{" "}<br /><span>بیرون رو چک کن</span></h1>
-            <p className="b-hero-description">کافه، فروشگاه یا هر خدمتی که لازم داری توی شهرت پیدا کن.</p>
+            <p className="b-hero-description">شهرت رو انتخاب کن و کافه، فروشگاه یا خدمتی که می‌خوای پیدا کن.</p>
             <form action="/search" method="get" role="search" className="b-hero-search">
               <div className="b-hero-field b-hero-city">
                 <label htmlFor="home-city">شهر</label>

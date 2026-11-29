@@ -7,7 +7,7 @@ import { listOwnedBusinesses } from "@/lib/owned-business.server";
 import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supabase-server";
 import { telegramConfig } from "@/lib/telegram";
 import type { Business } from "@/lib/types";
-import { signOutMember, submitAccount } from "./actions";
+import { changePhoneVisibility, removeListing, removeMemberAccount, signOutMember, submitAccount } from "./actions";
 import TelegramSignIn from "./TelegramSignIn";
 import "./member.css";
 
@@ -26,6 +26,12 @@ const messages: Record<string, { type: "error" | "success"; text: string }> = {
   "reset-sent": { type: "success", text: "اگر این ایمیل حساب فعالی دارد، لینک بازیابی برایش فرستاده شد." },
   "link-expired": { type: "error", text: "اعتبار این لینک تمام شده. دوباره برای ورود یا بازیابی رمز اقدام کن." },
   "password-changed": { type: "success", text: "رمز تازه ذخیره شد." },
+  "listing-deleted": { type: "success", text: "کسب‌وکار حذف شد." },
+  "phone-visibility-changed": { type: "success", text: "تنظیم نمایش شماره ذخیره شد." },
+  "listing-change-failed": { type: "error", text: "تغییر ثبت نشد. درخواست رو دوباره باز کن و امتحان کن." },
+  "account-confirm-needed": { type: "error", text: "برای حذف حساب، تیک تأیید رو بزن." },
+  "account-delete-failed": { type: "error", text: "حذف حساب انجام نشد. دوباره امتحان کن." },
+  "account-deleted": { type: "success", text: "حساب و کسب‌وکارهای مربوط بهش حذف شدن." },
 };
 
 const labels: Record<Business["status"], string> = {
@@ -87,6 +93,7 @@ function LoginPanel({ query, configured }: { query: Query; configured: boolean }
         <Feedback status={query.status || (!configured ? "unavailable" : undefined)} />
         {telegram ? <>
           <TelegramSignIn next={next} />
+          <p className="member-hint member-telegram-privacy">ربات فقط پیام‌هایی رو می‌بینه که برای خودش می‌فرستی. چت‌ها، مخاطب‌ها و رمز تلگرامت خارج از دسترسی بیرون هستن. <a href="/privacy#telegram">حریم خصوصی</a></p>
           <details className="member-email" open={Boolean(query.status)}>
             <summary>ورود با ایمیل</summary>
             {emailForm}
@@ -132,7 +139,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           <strong>هنوز کسب‌وکاری ثبت نکردی.</strong>
           <p>بعد از ثبت، نتیجهٔ بررسی اینجا میاد.</p>
         </div>}
-        {records?.map(({ businesses: business, rejection_reason: reason }) => {
+        {records?.map(({ businesses: business, rejection_reason: reason, show_phone: showPhone, can_show_phone: canShowPhone }) => {
           const city = seedCities.find((item) => item.id === business.city_id)?.name;
           const form = business.business_type === "online_shop" ? "/register-online-shop" : "/register-business";
           return (
@@ -149,11 +156,34 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               </div>}
               {business.status === "approved" &&
                 <Link className="member-profile-link" href={`/business/${business.id}`}>دیدن صفحهٔ منتشرشده <span aria-hidden="true">←</span></Link>}
+              {canShowPhone && <div className="member-listing-privacy">
+                <span>{showPhone ? "نمایش شماره عمومی است" : "شمارهٔ تماس خصوصی است"}</span>
+                <form action={changePhoneVisibility.bind(null, business.id, !showPhone)}>
+                  <button type="submit" className="member-secondary">{showPhone ? "خصوصی کردن شماره" : "نمایش عمومی شماره"}</button>
+                </form>
+              </div>}
+              <details className="member-destructive">
+                <summary>حذف کسب‌وکار</summary>
+                <p>«{business.name}» و صفحهٔ عمومی و درخواست بررسی‌اش برای همیشه حذف می‌شن.</p>
+                <form action={removeListing.bind(null, business.id)}>
+                  <button type="submit" name="confirm" value="yes" className="member-danger">حذف قطعی کسب‌وکار</button>
+                </form>
+              </details>
             </article>
           );
         })}
       </section>
       <TelegramAccountLink />
+      {user.app_metadata.role !== "admin" && <section id="account-settings" className="member-card member-account-settings" aria-label="تنظیمات حساب">
+        <details className="member-destructive" open={query.status === "account-confirm-needed" || query.status === "account-delete-failed"}>
+          <summary>حذف حساب بیرون</summary>
+          <p>حذف دائمی حساب، همهٔ کسب‌وکارهای ثبت‌شدهٔ این حساب رو از بیرون برمی‌داره.</p>
+          <form action={removeMemberAccount}>
+            <label className="member-delete-confirm"><input type="checkbox" name="confirm" value="yes" required /> حذف حساب و کسب‌وکارها رو تأیید می‌کنم.</label>
+            <button type="submit" className="member-danger">حذف قطعی حساب</button>
+          </form>
+        </details>
+      </section>}
     </section>
   );
 }

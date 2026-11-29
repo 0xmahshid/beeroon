@@ -124,6 +124,7 @@ export async function finishTelegramSignIn(session: SupabaseClient, browserSecre
   if (!Number.isSafeInteger(chatId) || chatId < 1) return { status: "unavailable" as const };
   const user = await telegramIdentity(service, chatId);
   if (!user?.email) return { status: "unavailable" as const };
+  if (user.banned_until && Date.parse(user.banned_until) > Date.now()) return { status: "unavailable" as const };
   const { data } = await service.auth.admin.generateLink({ type: "magiclink", email: user.email });
   const tokenHash = data?.user?.id === user.id ? data.properties?.hashed_token : null;
   if (!tokenHash) return { status: "unavailable" as const };

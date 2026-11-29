@@ -1,10 +1,13 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { accountOrigin } from "@/lib/account-origin";
 import { accountReturnPath, accountUrl } from "@/lib/account-routing";
 import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supabase-server";
 import { TELEGRAM_AUTH_EMAIL_DOMAIN } from "@/lib/telegram-sign-in.server";
+import { createSupabaseServiceClient } from "@/lib/supabase-service";
+import { deleteOwnedBusiness, setOwnedBusinessPhoneVisibility } from "@/lib/owned-business.server";
 
 function read(form: FormData, key: string) {
   const value = form.get(key);
@@ -61,4 +64,33 @@ export async function signOutMember() {
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut({ scope: "local" });
   redirect("/account");
+}
+
+export async function removeListing(id: string, form: FormData) {
+  if (read(form, "confirm") !== "yes") redirect("/account#member-businesses");
+  const supabase = await createSupabaseServerClient();
+  const removed = await deleteOwnedBusiness(supabase, id).catch(() => false);
+  revalidatePath("/account");
+  redirect("/account?status=" + (removed ? "listing-deleted" : "listing-change-failed") + "#member-businesses");
+}
+
+export async function changePhoneVisibility(id: string, showPhone: boolean) {
+  const supabase = await createSupabaseServerClient();
+  const changed = await setOwnedBusinessPhoneVisibility(supabase, id, showPhone).catch(() => false);
+  revalidatePath("/account");
+  redirect("/account?status=" + (changed ? "phone-visibility-changed" : "listing-change-failed") + "#member-businesses");
+}
+
+export async function removeMemberAccount(form: FormData) {
+  if (read(form, "confirm") !== "yes") redirect("/account?status=account-confirm-needed#account-settings");
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const service = createSupabaseServiceClient();
+  if (!user || user.app_metadata.role === "admin" || !service) redirect("/account?status=account-delete-failed#account-settings");
+
+  const { error } = await service.auth.admin.deleteUser(user.id, true);
+  if (error) redirect("/account?status=account-delete-failed#account-settings");
+  await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+  revalidatePath("/account");
+  redirect("/account?status=account-deleted");
 }

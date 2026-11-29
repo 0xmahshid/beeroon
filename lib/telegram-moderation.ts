@@ -1,19 +1,22 @@
 import { createHash } from "node:crypto";
 import { seedCities } from "./cities";
 import { createSupabaseServiceClient } from "./supabase-service";
+import { ADMIN_LISTINGS_PAGE_SIZE, adminSection, closeAdminButtons, confirmPause, manageAccountLogin, readAdminCallback, showAdminView } from "./telegram-admin";
 import { handleTelegramSignInMessage } from "./telegram-sign-in.server";
 import { type TelegramConfig, telegramCall, telegramConfig, telegramMessage } from "./telegram";
 
 type Service = NonNullable<ReturnType<typeof createSupabaseServiceClient>>;
-const BUSINESS_FIELDS = "id,name,city_id,business_type,address,phone,instagram,short_description,business_reviews(version)";
-const PENDING_LIMIT = 4;
+const BUSINESS_FIELDS = "id,name,city_id,business_type,address,phone,instagram,telegram,website_url,neshan,short_description,business_reviews(version,verification_phone),online_shop_details(website_url,specialty_category,shipping_area)";
 const CALLBACK = /^review:(a|r):([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}):(\d{1,10})$/;
 const LINK_START = /^\/start(?:@(?:[A-Za-z0-9_]{5,32}))? link_([A-Za-z0-9_-]{32})$/;
+const PRIVATE_PHONE_LINE = "شمارهٔ خصوصی بررسی";
 
 export const REJECTION_NOTE =
-  "اطلاعات کسب‌وکارت کامل یا قابل تأیید نبود. در «حساب من» دوباره شماره تماس، نشانی و راه‌های ارتباطی را بررسی کن و اطلاعات درست را بفرست.";
+  "پشتیبانی نتوانست اطلاعات کسب‌وکارت را تأیید کند. در «حساب من» شمارهٔ بررسی، راه تماس عمومی و نشانی یا لینک رسمی را بررسی کن و اطلاعات درست را دوباره بفرست.";
+const PAUSE_NOTE = "نمایش عمومی کسب‌وکارت متوقف شد. اطلاعات را در «حساب من» بررسی و درخواست را دوباره بفرست.";
 
-type ReviewRelation = { version?: number } | { version?: number }[] | null;
+type ReviewDetails = { version: number; verification_phone: string | null };
+type OnlineShop = { website_url: string | null; specialty_category: string | null; shipping_area: string | null };
 type PendingBusiness = {
   id: string;
   name: string;
@@ -22,8 +25,12 @@ type PendingBusiness = {
   address: string | null;
   phone: string | null;
   instagram: string | null;
+  telegram: string | null;
+  website_url: string | null;
+  neshan: string | null;
   short_description: string | null;
-  business_reviews?: ReviewRelation;
+  business_reviews?: ReviewDetails | ReviewDetails[] | null;
+  online_shop_details?: OnlineShop | OnlineShop[] | null;
 };
 
 type TelegramActor = { id?: number; is_bot?: boolean };
@@ -32,39 +39,59 @@ type TelegramMessage = { message_id?: number; chat?: TelegramChat; from?: Telegr
 type TelegramCallback = { id?: string; from?: TelegramActor; message?: TelegramMessage; data?: string };
 type TelegramUpdate = { message?: TelegramMessage; callback_query?: TelegramCallback };
 
-function versionOf(reviews?: ReviewRelation) {
-  const relation = Array.isArray(reviews) ? reviews[0] : reviews;
-  return relation?.version ?? 1;
-}
-
 function field(value: string | null | undefined, limit = 180) {
   return value?.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, limit);
 }
 
-function pendingText(business: PendingBusiness) {
+function pendingText(business: PendingBusiness, privatePhone: string | null | undefined) {
+  const online = business.business_type === "online_shop";
+  const shop = Array.isArray(business.online_shop_details) ? business.online_shop_details[0] : business.online_shop_details;
   const city = seedCities.find((record) => record.id === business.city_id)?.name || field(business.city_id);
-  const phone = field(business.phone);
+  const publicPhone = field(business.phone);
+  const reviewPhone = field(privatePhone, 30);
   const address = field(business.address);
   const instagram = field(business.instagram);
+  const telegram = field(business.telegram);
+  const website = field(business.website_url || shop?.website_url);
+  const map = field(business.neshan);
+  const specialty = field(shop?.specialty_category);
+  const shipping = field(shop?.shipping_area);
   const description = field(business.short_description, 350);
   return [
     "کسب‌وکار در انتظار بررسی",
     "",
     `نام: ${field(business.name) || "—"}`,
-    business.business_type === "online_shop" ? "نوع: فروشگاه آنلاین" : "نوع: کسب‌وکار حضوری",
+    online ? "نوع: فروشگاه آنلاین" : "نوع: کسب‌وکار حضوری",
     city && `شهر: ${city}`,
-    phone && `تلفن: ${phone}`,
+    publicPhone && `شمارهٔ تماس عمومی: ${publicPhone}`,
+    reviewPhone && `${PRIVATE_PHONE_LINE}: ${reviewPhone}`,
     address && `نشانی: ${address}`,
+    map && `نقشه: ${map}`,
+    website && `وب‌سایت: ${website}`,
     instagram && `اینستاگرام: ${instagram}`,
+    telegram && `تلگرام: ${telegram}`,
+    specialty && `نوع محصولات: ${specialty}`,
+    shipping && `محدودهٔ ارسال: ${shipping}`,
     description && `معرفی: ${description}`,
+    "",
+    "بررسی دستی پشتیبانی",
+    reviewPhone
+      ? "۱. با شمارهٔ خصوصی تماس بگیر و از راه تماس رسمی کسب‌وکار هم بررسی کن که پاسخ‌دهنده صاحب یا نمایندهٔ آن است."
+      : "۱. از راه تماس رسمی کسب‌وکار بررسی کن که ثبت‌کننده صاحب یا نمایندهٔ آن است.",
+    online
+      ? "۲. فروشگاه یا کانال رسمی و روش سفارش و ارسال را بررسی کن."
+      : "۲. نشانی را با موقعیت روی نقشه یا نشانی منتشرشده در صفحهٔ رسمی مقایسه کن.",
+    "۳. بعد از تطبیق اطلاعات تأیید کن. اگر اطلاعات هنوز قابل تأیید نیست، درخواست را رد کن.",
     "",
     `شناسه: ${business.id}`,
   ].filter((line) => line !== undefined && line !== null).join("\n");
 }
 
 async function sendReviewCard(config: TelegramConfig, business: PendingBusiness) {
-  const callback = `${business.id}:${versionOf(business.business_reviews)}`;
-  return telegramMessage(config, config.adminId, pendingText(business), {
+  const review = Array.isArray(business.business_reviews) ? business.business_reviews[0] : business.business_reviews;
+  const callback = `${business.id}:${review?.version ?? 1}`;
+  return telegramMessage(config, config.adminId, pendingText(business, review?.verification_phone), {
+    protect_content: true,
     reply_markup: { inline_keyboard: [[
       { text: "✅ تأیید و انتشار", callback_data: `review:a:${callback}` },
       { text: "❌ رد درخواست", callback_data: `review:r:${callback}` },
@@ -90,13 +117,14 @@ function directChat(message: TelegramMessage) {
   return chat?.type === "private" && Number.isSafeInteger(chat.id) && Number(chat.id) > 0 ? chat.id : undefined;
 }
 
-async function sendPending(supabase: Service, config: TelegramConfig) {
+async function sendPending(supabase: Service, config: TelegramConfig, offset: number) {
   const { data, error } = await supabase.from("businesses").select(BUSINESS_FIELDS)
-    .eq("status", "pending").order("created_at", { ascending: false }).limit(PENDING_LIMIT);
-  if (error) return telegramMessage(config, config.adminId, "فهرست درخواست‌ها در دسترس نیست. دوباره تلاش کن.");
-  if (!data?.length) return telegramMessage(config, config.adminId, "درخواست تازه‌ای در انتظار بررسی نیست.");
-  for (const business of data) await sendReviewCard(config, business as PendingBusiness);
-  return true;
+    .eq("status", "pending").order("updated_at", { ascending: false }).order("id")
+    .range(offset, offset + ADMIN_LISTINGS_PAGE_SIZE);
+  if (error || !data) return null;
+  const items = data.slice(0, ADMIN_LISTINGS_PAGE_SIZE);
+  for (const business of items) await sendReviewCard(config, business as PendingBusiness);
+  return { count: items.length, more: data.length > ADMIN_LISTINGS_PAGE_SIZE };
 }
 
 export function telegramCodeDigest(code: string) {
@@ -126,18 +154,17 @@ async function incomingMessage(supabase: Service, config: TelegramConfig, messag
       : "اعلان تلگرام برای حساب بیرون قطع شد.");
     return;
   }
-  if (text === "/pending" && String(chatId) === config.adminId) {
-    await sendPending(supabase, config);
+  const section = String(chatId) === config.adminId ? adminSection(text) : undefined;
+  if (section) {
+    await showAdminView(supabase, config, { section, page: 1 }, (offset) => sendPending(supabase, config, offset));
     return;
   }
   if (text === "/start" || text === "/help") {
-    await telegramMessage(config, chatId, String(chatId) === config.adminId
-      ? "ربات بررسی درخواست‌های بیرون فعال است. تأیید و رد زیر هر درخواست می‌آید. برای دیدن درخواست‌های اخیر در انتظار، /pending را بفرست."
-      : "برای دریافت نتیجهٔ درخواست کسب‌وکار، «وصل کردن تلگرام» را در حساب بیرون بزن. برای قطع اتصال، /stop را بفرست.");
+    await telegramMessage(config, chatId, "برای دریافت نتیجهٔ درخواست کسب‌وکار، «وصل کردن تلگرام» را در حساب بیرون بزن. برای قطع اتصال، /stop را بفرست.");
   }
 }
 
-async function sendRejection(supabase: Service, config: TelegramConfig, businessId: string) {
+async function sendRejection(supabase: Service, config: TelegramConfig, businessId: string, note = REJECTION_NOTE) {
   const { data: review } = await supabase.from("business_reviews").select("owner_id")
     .eq("business_id", businessId).maybeSingle();
   if (!review?.owner_id) return;
@@ -146,7 +173,58 @@ async function sendRejection(supabase: Service, config: TelegramConfig, business
   if (!link?.chat_id) return;
   const { data: business } = await supabase.from("businesses").select("name").eq("id", businessId).maybeSingle();
   const name = field(business?.name);
-  await telegramMessage(config, String(link.chat_id), name ? `درخواست «${name}» نیاز به اصلاح دارد.\n\n${REJECTION_NOTE}` : REJECTION_NOTE);
+  await telegramMessage(config, String(link.chat_id), name ? `درخواست «${name}» نیاز به بررسی دارد.\n\n${note}` : note);
+}
+
+async function handleAdminCallback(
+  supabase: Service,
+  config: TelegramConfig,
+  action: NonNullable<ReturnType<typeof readAdminCallback>>,
+  messageId: number,
+  answer: (text: string) => Promise<boolean>,
+) {
+  if (action.type === "view") {
+    await Promise.allSettled([answer("در حال دریافت…"), closeAdminButtons(config, messageId)]);
+    await showAdminView(supabase, config, action, (offset) => sendPending(supabase, config, offset));
+    return;
+  }
+  if (action.type === "cancel") {
+    await Promise.allSettled([answer("لغو شد."), closeAdminButtons(config, messageId)]);
+    return;
+  }
+  if ("accountId" in action) {
+    await answer(await manageAccountLogin(supabase, config, action));
+    if (action.type === "account-apply") await closeAdminButtons(config, messageId);
+    return;
+  }
+  if (action.type === "ask-pause") {
+    await Promise.allSettled([answer("تأیید را در پیام تازه بزن."), confirmPause(config, action.businessId, action.version)]);
+    return;
+  }
+  const pause = action.type === "pause";
+  const { data, error } = await supabase.rpc("manage_business_review", {
+    p_business_id: action.businessId,
+    p_version: action.version,
+    p_action: action.type,
+    p_rejection_reason: pause ? PAUSE_NOTE : null,
+  });
+  if (error || typeof data !== "string") {
+    await answer("تغییر ثبت نشد. دوباره تلاش کن.");
+    return;
+  }
+  const labels: Record<string, string> = {
+    rejected: "نمایش عمومی متوقف شد و راهنمای اصلاح ثبت شد.",
+    pending: "درخواست به صف بررسی برگشت.",
+    stale: "این نسخه قدیمی است. فهرست تازه را باز کن.",
+    missing: "این درخواست دیگر در دسترس نیست.",
+    not_applicable: "وضعیت فعلی درخواست به‌روز شده است.",
+  };
+  await Promise.allSettled([
+    answer(labels[data] || "وضعیت درخواست تغییر کرد."),
+    closeAdminButtons(config, messageId),
+    data === "rejected" && pause ? sendRejection(supabase, config, action.businessId, PAUSE_NOTE) : undefined,
+    data === "pending" && !pause ? notifyAdminOfBusiness(action.businessId) : undefined,
+  ]);
 }
 
 async function handleCallback(supabase: Service, config: TelegramConfig, callback: TelegramCallback) {
@@ -158,9 +236,19 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
     await answer("فقط مدیر بیرون می‌تواند درخواست‌ها را بررسی کند.");
     return;
   }
-  const submitted = typeof callback.data === "string" ? CALLBACK.exec(callback.data) : null;
+  const data = typeof callback.data === "string" ? callback.data : "";
   const messageId = message.message_id;
-  if (!submitted || !Number.isSafeInteger(messageId)) {
+  if (!Number.isSafeInteger(messageId) || messageId === undefined) {
+    await answer("این دکمه معتبر نیست.");
+    return;
+  }
+  const adminAction = readAdminCallback(data);
+  if (adminAction) {
+    await handleAdminCallback(supabase, config, adminAction, messageId, answer);
+    return;
+  }
+  const submitted = CALLBACK.exec(data);
+  if (!submitted) {
     await answer("این دکمه معتبر نیست.");
     return;
   }
@@ -194,12 +282,14 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
     await answer("نتیجهٔ بررسی در دسترس نیست. دوباره تلاش کن.");
     return;
   }
+  const reviewedText = message.text?.split("\n")
+    .filter((line) => !line.startsWith(PRIVATE_PHONE_LINE)).join("\n");
   await Promise.allSettled([
     answer(label),
     telegramCall(config, "editMessageText", {
       chat_id: chatId,
       message_id: messageId,
-      text: `${message.text || "نتیجهٔ بررسی کسب‌وکار"}\n\n${label}`,
+      text: `${reviewedText || "نتیجهٔ بررسی کسب‌وکار"}\n\n${label}`,
       reply_markup: { inline_keyboard: [] },
       link_preview_options: { is_disabled: true },
     }),
