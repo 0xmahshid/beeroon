@@ -58,7 +58,7 @@ export default function ReportForm({ businessId }: { businessId: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-xl border border-[#e8dcdc] bg-[#fdfafa] px-4 py-3 text-xs font-bold text-[#6b5962] transition hover:border-[#d51f4f] hover:text-[#d51f4f]"
+        className="directory-button"
       >
         اطلاعات این کسب‌وکار اشتباه است؟ گزارش بده
       </button>
@@ -66,9 +66,9 @@ export default function ReportForm({ businessId }: { businessId: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="rounded-2xl border border-[#f0e9ea] bg-[#fdfafa] p-4">
+    <form onSubmit={onSubmit} className="directory-report">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-extrabold text-[#3a2a30]">گزارش اشتباه در اطلاعات</h3>
+        <h3>گزارش اشتباه در اطلاعات</h3>
         <button
           type="button"
           onClick={() => {
@@ -76,73 +76,40 @@ export default function ReportForm({ businessId }: { businessId: string }) {
             setStatus("idle");
             setErrorMsg("");
           }}
-          className="rounded-lg px-2 py-1 text-xs text-[#8f8283] hover:bg-[#f0e9ea]"
+          className="directory-button"
         >
           بستن
         </button>
       </div>
 
       {status === "success" ? (
-        <div className="mt-4 rounded-xl border border-[#cfe9d4] bg-[#f2fbf4] p-4 text-xs font-bold text-[#14682a]">
+        <div className="directory-report-result" role="status">
           گزارشت ثبت شد. تیم بیرون آن را بررسی می‌کند.
         </div>
       ) : (
-        <div className="mt-4 space-y-4">
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-[#3a2a30]">دلیل گزارش *</label>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {REASONS.map((r) => (
-                <label
-                  key={r.key}
-                  className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs transition ${
-                    reason === r.key
-                      ? "border-[#d51f4f] bg-[#fff6f8] text-[#c91442]"
-                      : "border-[#e8dcdc] bg-white text-[#6b5962] hover:border-[#e2c5cd]"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="report_reason"
-                    value={r.key}
-                    checked={reason === r.key}
-                    onChange={() => setReason(r.key)}
-                    className="h-3.5 w-3.5 accent-[#d51f4f]"
-                  />
-                  <span className="font-bold">{r.label}</span>
+        <div>
+          <fieldset>
+            <legend>دلیل گزارش</legend>
+            <div className="directory-checks">
+              {REASONS.map((item) => (
+                <label key={item.key}>
+                  <input type="radio" name="report_reason" value={item.key} checked={reason === item.key} onChange={() => setReason(item.key)} required />
+                  {item.label}
                 </label>
               ))}
             </div>
-          </div>
+          </fieldset>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-[#3a2a30]">توضیح بیشتر (اختیاری)</label>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value.slice(0, 1000))}
-              rows={3}
-              placeholder="ایراد را توضیح بده…"
-              className="w-full rounded-xl border border-[#e8dcdc] bg-white px-3 py-2.5 text-xs text-[#3a2a30] outline-none transition focus:border-[#d51f4f] focus:ring-2 focus:ring-[#ffe3eb]"
-            />
-            <div className="mt-1 text-[10px] text-[#8f8283]">{note.length}/1000</div>
-          </div>
+          <label className="directory-report-note">
+            توضیح بیشتر (اختیاری)
+            <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} rows={3} placeholder="ایراد رو توضیح بده…" />
+          </label>
 
-          {status === "error" && errorMsg && (
-            <div className="rounded-xl border border-[#f2cfcf] bg-[#fff3f3] p-3 text-xs font-bold text-[#b42335]">
-              {errorMsg}
-            </div>
-          )}
+          {status === "error" && errorMsg && <p className="directory-report-result" role="alert">{errorMsg}</p>}
 
-          <button
-            type="submit"
-            disabled={status === "loading"}
-            className="w-full rounded-xl bg-[#c91442] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#b1113a] disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          <button type="submit" disabled={status === "loading"} className="directory-button directory-primary">
             {status === "loading" ? "در حال ثبت…" : "ثبت گزارش"}
           </button>
-
-          <p className="text-[10px] leading-relaxed text-[#8f8283]">
-            برای ثبت گزارش، لازم نیست حساب داشته باشی. تیم بیرون گزارش را بررسی می‌کند.
-          </p>
         </div>
       )}
     </form>

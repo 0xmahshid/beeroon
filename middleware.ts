@@ -25,6 +25,7 @@ export async function middleware(request: NextRequest) {
   });
 
   const { data: { user } } = await supabase.auth.getUser();
+  if (!request.nextUrl.pathname.startsWith("/admin/dashboard")) return response;
   const isAdmin = user?.app_metadata?.role === ADMIN_ROLE;
   if (isAdmin) return response;
 
@@ -47,5 +48,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/dashboard/:path*"],
+  matcher: ["/admin/dashboard/:path*", "/account", "/auth/password", "/register-business", "/register-online-shop"],
 };

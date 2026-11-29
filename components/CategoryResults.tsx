@@ -1,110 +1,147 @@
-"use client";
-
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
 import CategoryIcon from "@/components/CategoryIcon";
 import BusinessCard from "@/components/BusinessCard";
-import type { Business, Category, City, Subcategory } from "@/lib/types";
+import { DirectoryEmpty, DirectoryPagination, directoryPage, locationParams } from "@/components/DirectoryControls";
+import type { Business, Category, City, Neighborhood, Subcategory } from "@/lib/types";
 
 type Props = {
-  slug: string;
-  sub?: string;
-  category?: Category;
+  category: Category;
   selected?: Subcategory;
   subcategories: Subcategory[];
   businesses: Business[];
   city: City;
-  neighborhoodSlug?: string;
-  initialQuery?: { type?: string; price?: string; sort?: string };
+  neighborhood: Neighborhood | null;
+  query: { type?: string; price?: string; sort?: string; page?: string };
 };
-type Sort = "relevant" | "newest" | "name";
-type BusinessType = Business["business_type"];
-type Price = 1 | 2 | 3;
 
-export default function CategoryResults({ slug, sub, category, selected, subcategories, businesses, city, neighborhoodSlug, initialQuery }: Props) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const [types, setTypes] = useState<BusinessType[]>(initialQuery?.type?.split(",").filter((value): value is BusinessType => value === "physical" || value === "online_shop") || []);
-  const [prices, setPrices] = useState<Price[]>(initialQuery?.price?.split(",").map(Number).filter((value): value is Price => value === 1 || value === 2 || value === 3) || []);
-  const [sort, setSort] = useState<Sort>(initialQuery?.sort === "newest" || initialQuery?.sort === "name" ? initialQuery.sort : "relevant");
-  const title = selected?.name || category?.name || "دسته‌بندی";
-  const categoryName = category?.name || "دسته‌بندی";
-  const cityQuery = "?city=" + encodeURIComponent(city.slug) + (neighborhoodSlug ? "&neighborhood=" + encodeURIComponent(neighborhoodSlug) : "");
-  const priceOptions: { value: Price; label: string }[] = [
-    { value: 1, label: "اقتصادی" },
-    { value: 2, label: "متوسط" },
-    { value: 3, label: "ویژه" },
-  ];
+const typeChoices = [
+  { value: "physical", name: "حضوری" },
+  { value: "online_shop", name: "آنلاین‌شاپ" },
+] as const;
+const priceChoices = [
+  { value: 1, name: "اقتصادی" },
+  { value: 2, name: "متوسط" },
+  { value: 3, name: "ویژه" },
+] as const;
 
-  const filtered = useMemo(() => {
-    const result = businesses.filter((business) => {
-      const typeOk = !types.length || types.includes(business.business_type);
-      const priceOk = !prices.length || (business.price_tier !== null && prices.includes(business.price_tier));
-      return typeOk && priceOk;
-    });
-    if (sort === "newest") return [...result].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    if (sort === "name") return [...result].sort((a, b) => a.name.localeCompare(b.name, "fa"));
-    return result;
-  }, [businesses, prices, sort, types]);
+export default function CategoryResults({ category, selected, subcategories, businesses, city, neighborhood, query }: Props) {
+  const types = typeChoices.filter(({ value }) => query.type?.split(",").includes(value)).map(({ value }) => value);
+  const prices = priceChoices.filter(({ value }) => query.price?.split(",").includes(String(value))).map(({ value }) => value);
+  const sort = query.sort === "newest" || query.sort === "name" ? query.sort : "relevant";
+  const filtered = businesses.filter((business) => (
+    (!types.length || types.includes(business.business_type)) &&
+    (!prices.length || (business.price_tier != null && prices.includes(business.price_tier)))
+  ));
+  if (sort === "newest") filtered.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  if (sort === "name") filtered.sort((a, b) => a.name.localeCompare(b.name, "fa"));
 
-  function sync(nextTypes: BusinessType[], nextPrices: Price[], nextSort: Sort) {
-    const params = new URLSearchParams({ city: city.slug });
-    if (nextTypes.length) params.set("type", nextTypes.join(","));
-    if (nextPrices.length) params.set("price", nextPrices.join(","));
-    if (nextSort !== "relevant") params.set("sort", nextSort);
-    router.replace(pathname + "?" + params.toString(), { scroll: false });
+  const hasFilters = types.length > 0 || prices.length > 0;
+  const place = locationParams(city.slug, neighborhood?.slug);
+  const categoryPath = "/category/" + category.slug;
+  const path = categoryPath + (selected ? "/" + selected.slug : "");
+  const origin = path + "?" + place;
+  const paginated = directoryPage(filtered, query.page);
+  const filterParams = new URLSearchParams(place);
+  if (types.length) filterParams.set("type", types.join(","));
+  if (prices.length) filterParams.set("price", prices.join(","));
+  if (sort !== "relevant") filterParams.set("sort", sort);
+
+  const quick = subcategories.slice(0, 8);
+  if (selected && !quick.some(({ id }) => id === selected.id)) quick[quick.length - 1] = selected;
+  const remaining = subcategories.filter((subcategory) => !quick.some(({ id }) => id === subcategory.id));
+  const subcategoryNames = new Map(subcategories.map(({ id, name }) => [id, name]));
+  const browseHref = "/?" + place + "#directory";
+
+  function specialtyLink(option: Subcategory) {
+    return <Link key={option.id} href={categoryPath + "/" + option.slug + "?" + place} className="directory-chip" aria-current={selected?.id === option.id ? "page" : undefined}>{option.name}</Link>;
   }
-
-  function toggleType(value: BusinessType) {
-    const next = types.includes(value) ? types.filter((item) => item !== value) : [...types, value];
-    setTypes(next); sync(next, prices, sort);
-  }
-  function togglePrice(value: Price) {
-    const next = prices.includes(value) ? prices.filter((item) => item !== value) : [...prices, value];
-    setPrices(next); sync(types, next, sort);
-  }
-  function clear() { setTypes([]); setPrices([]); setSort("relevant"); sync([], [], "relevant"); }
 
   return (
-    <div className="sample-container min-h-screen pb-6">
-      <div className="flex items-center justify-between py-4">
-        <Link href={category ? "/?city=" + encodeURIComponent(city.slug) : "/"} className="text-xs font-bold text-[#8f8283] hover:text-[#c91442]">← دسته‌ها</Link>
-        <span className="text-[11px] text-[#8f8283]">بیرون / {categoryName}</span>
-      </div>
-      <section className="border-b border-[#f0e9ea] pb-5">
-        <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 place-items-center rounded-[14px] bg-[#fff6f8] text-[#c91442]"><CategoryIcon slug={category?.slug || slug} className="h-6 w-6" /></span>
-          <div><h1 className="text-[17px] font-extrabold">{title}</h1><p className="mt-1 text-[11px] text-[#8f8283]">{businesses.length.toLocaleString("fa-IR")} کسب‌وکار در {city.name}</p></div>
+    <div className="directory-wrap">
+      <div className="directory-back"><Link href={selected ? categoryPath + "?" + place : browseHref}>→ {selected ? category.name : "همهٔ دسته‌ها"}</Link></div>
+      <section className="directory-hero category-hero">
+        <div>
+          <p className="directory-kicker"><span aria-hidden="true">●</span> {city.name}{neighborhood && "، " + neighborhood.name}</p>
+          <h1>{selected?.name ?? category.name}</h1>
+          <p>جاها و کسب‌وکارهای این دسته در {city.name}</p>
         </div>
+        <div className="directory-category-mark"><CategoryIcon slug={category.slug} className="h-12 w-12" /></div>
       </section>
-      <div className="sample-chip-row py-3">
-        <Link href={"/category/" + slug + cityQuery} className={"sample-chip " + (!selected ? "active" : "")}>همه</Link>
-        {subcategories.map((item) => <Link key={item.id} href={"/category/" + slug + "/" + item.slug + cityQuery} className={"sample-chip " + (selected?.slug === item.slug ? "active" : "")}>{item.name}</Link>)}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[#f0e9ea] py-3">
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => toggleType("physical")} className={"sample-chip " + (types.includes("physical") ? "active" : "")}>حضوری</button>
-          <button onClick={() => toggleType("online_shop")} className={"sample-chip " + (types.includes("online_shop") ? "active" : "")}>آنلاین‌شاپ</button>
-          {priceOptions.map((option) => <button key={option.value} onClick={() => togglePrice(option.value)} className={"sample-chip " + (prices.includes(option.value) ? "active" : "")}>{option.label}</button>)}
-          {((types.length > 0) || (prices.length > 0)) && <button onClick={clear} className="sample-chip text-[#c91442]">حذف فیلتر</button>}
-        </div>
-        <label className="flex items-center gap-2 text-[10px] font-bold text-[#8f8283]">مرتب‌سازی با
-          <select value={sort} onChange={(event) => { const value = event.target.value as Sort; setSort(value); sync(types, prices, value); }} className="rounded-lg border border-[#f0e9ea] bg-white px-2 py-1.5 text-[10px] font-bold outline-none">
-            <option value="relevant">مرتبط‌ترین</option><option value="newest">جدیدترین</option><option value="name">الفبایی</option>
+
+      {subcategories.length > 0 && (
+        <nav className="directory-specialties" aria-label="زیر‌دسته‌ها">
+          <h2>دنبال چی هستی؟</h2>
+          <div className="directory-chips">
+            <Link href={categoryPath + "?" + place} className="directory-chip" aria-current={!selected ? "page" : undefined}>همه</Link>
+            {quick.map(specialtyLink)}
+          </div>
+          {remaining.length > 0 && (
+            <details><summary>دسته‌های بیشتر</summary><div className="directory-chips">{remaining.map(specialtyLink)}</div></details>
+          )}
+        </nav>
+      )}
+
+      <div className="directory-section-head"><h2>کسب‌وکارها</h2><span>{filtered.length.toLocaleString("fa-IR")} نتیجه</span></div>
+      <CategoryFilters key={filterParams.toString()} type={types} price={prices} sort={sort} path={path} city={city.slug} neighborhood={neighborhood?.slug} resetHref={origin} />
+
+      {filtered.length ? (
+        <>
+          <div className="directory-grid">
+            {paginated.items.map((business) => <BusinessCard key={business.id} b={business} categoryName={subcategoryNames.get(business.subcategory_id || "") || category.name} city={city.slug} neighborhood={neighborhood?.slug} />)}
+          </div>
+          <DirectoryPagination path={path} params={filterParams} page={paginated.page} pageCount={paginated.pageCount} />
+        </>
+      ) : (
+        <DirectoryEmpty
+          title={hasFilters ? "با این فیلترها چیزی پیدا نشد" : "اینجا هنوز کسب‌وکاری ثبت نشده"}
+          description={hasFilters ? "فیلترها رو پاک کن و دوباره ببین." : "می‌تونی دستهٔ دیگری رو ببینی یا کسب‌وکار خودت رو ثبت کنی."}
+        >
+          {hasFilters && <Link href={origin} className="directory-button directory-primary">پاک کردن فیلترها</Link>}
+          {neighborhood && <Link href={path + "?" + locationParams(city.slug)} className="directory-button">دیدن کل شهر</Link>}
+          <Link href={selected ? categoryPath + "?" + place : browseHref} className="directory-button">دیدن دسته‌ها</Link>
+          <Link href={(category.slug === "online-shops" ? "/register-online-shop?" : "/register-business?") + place} className="directory-button">ثبت کسب‌وکار</Link>
+        </DirectoryEmpty>
+      )}
+    </div>
+  );
+}
+
+function CategoryFilters({ type, price, sort, path, city, neighborhood, resetHref }: {
+  type: readonly string[]; price: readonly number[]; sort: string; path: string; city: string; neighborhood?: string; resetHref: string;
+}) {
+  const active = type.length > 0 || price.length > 0 || sort !== "relevant";
+  const filterCount = type.length + price.length;
+  return (
+    <details className="directory-filters" open={active || undefined}>
+      <summary>فیلتر و ترتیب نتایج {filterCount > 0 && <span>{filterCount.toLocaleString("fa-IR")} فیلتر</span>}</summary>
+      <form action={path} method="get">
+        <input type="hidden" name="city" value={city} />
+        {neighborhood && <input type="hidden" name="neighborhood" value={neighborhood} />}
+        <fieldset>
+          <legend>نوع کسب‌وکار</legend>
+          <div className="directory-checks">
+            {typeChoices.map(({ value, name }) => <label key={value}><input type="checkbox" name="type" value={value} defaultChecked={type.includes(value)} />{name}</label>)}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>محدودهٔ قیمت</legend>
+          <div className="directory-checks">
+            {priceChoices.map(({ value, name }) => <label key={value}><input type="checkbox" name="price" value={value} defaultChecked={price.includes(value)} />{name}</label>)}
+          </div>
+        </fieldset>
+        <label className="directory-sort">
+          <span>مرتب‌سازی</span>
+          <select name="sort" defaultValue={sort}>
+            <option value="relevant">مرتبط‌ترین</option>
+            <option value="newest">جدیدترین</option>
+            <option value="name">الفبایی</option>
           </select>
         </label>
-      </div>
-      <div className="mt-2 flex items-center justify-between"><h2 className="text-sm font-extrabold">کسب‌وکارها</h2><span className="text-[11px] text-[#8f8283]">{filtered.length.toLocaleString("fa-IR")} نتیجه</span></div>
-      {filtered.length > 0 ? <div className="sample-grid-md mt-1">{filtered.map((business) => <BusinessCard key={business.id} b={business} categoryName={category?.name} />)}</div> : <div className="my-5 rounded-2xl border border-dashed border-[#e5cbd2] bg-[#fffafb] px-5 py-12 text-center">
-        <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-[#fff0f3] text-2xl text-[#d51f4f]">⌕</div>
-        <h3 className="mt-4 text-sm font-black text-[#32162d]">{businesses.length === 0 ? "در " + city.name + " کسب‌وکاری ثبت نشده." : "با این فیلترها نتیجه‌ای پیدا نشد."}</h3>
-        <p className="mx-auto mt-2 max-w-sm text-xs leading-6 text-[#8f8283]">{businesses.length === 0 ? "کسب‌وکارت را ثبت کن تا بعد از بررسی نمایش داده شود." : "فیلترها را بردار یا عوض کن."}</p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {(types.length > 0 || prices.length > 0) && <button onClick={clear} className="rounded-xl border border-[#eadfe3] bg-white px-4 py-2.5 text-xs font-black text-[#6d5c65]">حذف فیلترها</button>}
-          <Link href={"/register-business" + cityQuery} className="rounded-xl bg-[#d51f4f] px-4 py-2.5 text-xs font-black text-white">ثبت کسب‌وکار</Link>
+        <div className="directory-actions">
+          <button className="directory-button directory-primary">اعمال فیلترها</button>
+          {active && <Link className="directory-button" href={resetHref}>پاک کردن فیلترها</Link>}
         </div>
-      </div>}
-    </div>
+      </form>
+    </details>
   );
 }

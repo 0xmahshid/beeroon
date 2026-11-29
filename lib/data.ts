@@ -23,15 +23,6 @@ const categoryAliases: Record<string, string[]> = {
   "technical": ["تعمیر", "فنی", "خدمات"],
 };
 
-function normalizeSeedBusiness(business: Business | null | undefined, categories: Category[], subcategories: Subcategory[]): Business | null {
-  if (!business) return null;
-  const seedCategory = seedCategories.find((category) => category.id === business.category_id);
-  const category = categories.find((item) => item.slug === seedCategory?.slug);
-  const seedSubcategory = seedSubcategories.find((subcategory) => subcategory.id === business.subcategory_id);
-  const subcategory = subcategories.find((item) => item.category_id === category?.id && item.slug === seedSubcategory?.slug);
-  return { ...business, category_id: category?.id || business.category_id, subcategory_id: subcategory?.id || business.subcategory_id };
-}
-
 function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const earthRadius = 6371;
   const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -62,7 +53,6 @@ function relevance(
   const aliases = [
     ...(categoryAliases[category?.slug || ""] || []),
     ...(categoryAliases[subcategory?.slug || ""] || []),
-    ...intents.flatMap((intent) => intent.keywords),
   ];
   const text = buildSearchText([
     business.name,
@@ -147,7 +137,7 @@ export async function getCities(): Promise<City[]> {
 
 export async function getCityBySlug(slug?: string): Promise<City> {
   const cities = await getCities();
-  return cities.find((city) => city.slug === slug) || cities.find((city) => city.slug === DEFAULT_CITY_SLUG) || seedCities[0];
+  return cities.find((city) => city.slug === slug || city.id === slug) || cities.find((city) => city.slug === DEFAULT_CITY_SLUG) || seedCities[0];
 }
 
 export async function getCategories(): Promise<Category[]> {
@@ -163,8 +153,7 @@ export async function getDirectory(): Promise<{ categories: Category[]; subcateg
   const categories = await getCategories();
   if (!configured) return { categories: seedCategories, subcategories: seedSubcategories };
   const { data, error } = await supabase.from("subcategories").select("*").order("name");
-  if (error || !data?.length) return { categories, subcategories: seedSubcategories };
-  const remote = data as Subcategory[];
+  const remote = (error ? [] : data ?? []) as Subcategory[];
   const remoteKeys = new Set(remote.map((item) => item.category_id + ":" + item.slug));
   const fallback = seedSubcategories.flatMap((item) => {
     const seedCategory = seedCategories.find((category) => category.id === item.category_id);
@@ -209,64 +198,40 @@ export async function getBusinesses(params: {
 }): Promise<Business[]> {
   const directory = await getDirectory();
   const neighborhood = getNeighborhoodBySlugSync(params.citySlug, params.neighborhoodSlug);
+  const category = directory.categories.find((item) => item.slug === params.categorySlug);
+  const subcategory = directory.subcategories.find((item) => item.category_id === category?.id && item.slug === params.subcategorySlug);
+  if ((params.categorySlug && !category) || (params.subcategorySlug && !subcategory)) return [];
   let list: Business[];
 
   if (!configured) {
     list = seedBusinesses.filter((business) => business.status === "approved");
   } else {
-    let query = supabase.from("businesses").select("*, online_shop_details(*)").eq("status", "approved");
+    const city = params.citySlug ? await getCityBySlug(params.citySlug) : undefined;
+    const batchSize = 500;
+    let afterId: string | undefined;
+    list = [];
+    for (;;) {
+      let query = supabase.from("businesses").select("*, online_shop_details(*)").eq("status", "approved");
+      // The supplemental taxonomy uses non-database IDs until a category is available on Supabase.
+      if (category && seedCategories.some((seed) => seed.id === category.id)) break;
+      if (subcategory && subcategory.id.startsWith(subcategory.category_id + "-")) break;
+      if (category) query = query.eq("category_id", category.id);
+      if (subcategory) query = query.eq("subcategory_id", subcategory.id);
+      if (city) query = query.eq("city_id", city.id);
+      if (params.neighborhoodSlug) query = query.eq("neighborhood_slug", params.neighborhoodSlug);
+      if (afterId) query = query.gt("id", afterId);
+      const result = await query.order("id").limit(batchSize);
+      if (result.error) return [];
+      const batch = result.data as Business[];
+      list.push(...batch);
+      if (batch.length < batchSize) break;
+      afterId = batch[batch.length - 1].id;
+    }
 
-    if (params.categorySlug) {
-      const { data: categoryRow, error: categoryError } = await supabase.from("categories").select("id").eq("slug", params.categorySlug).maybeSingle();
-      if (categoryError || !categoryRow) return [];
-      query = query.eq("category_id", (categoryRow as { id: string }).id);
-    }
-    if (params.subcategorySlug) {
-      const { data: subcategoryRow, error: subcategoryError } = await supabase.from("subcategories").select("id").eq("slug", params.subcategorySlug).maybeSingle();
-      if (subcategoryError || !subcategoryRow) return [];
-      query = query.eq("subcategory_id", (subcategoryRow as { id: string }).id);
-    }
-    if (params.citySlug) {
-      const city = await getCityBySlug(params.citySlug);
-      query = query.eq("city_id", city.id);
-    }
-    if (params.neighborhoodSlug) {
-      query = query.eq("neighborhood_slug", params.neighborhoodSlug);
-    }
-
-    const result = await query;
-    if (result.error) return [];
-    list = result.data as Business[];
-
-    const demo = normalizeSeedBusiness(
-      seedBusinesses.find((business) => business.id === "go2china" && business.status === "approved"),
-      directory.categories,
-      directory.subcategories,
-    );
-    const demoCategory = demo && directory.categories.find((category) => category.id === demo.category_id);
-    const demoSubcategory = demo && directory.subcategories.find((subcategory) => subcategory.id === demo.subcategory_id);
-    const demoMatches = demo &&
-      (!params.citySlug || demo.city_id === params.citySlug) &&
-      (!params.neighborhoodSlug || demo.neighborhood_slug === params.neighborhoodSlug) &&
-      (!params.categorySlug || demoCategory?.slug === params.categorySlug) &&
-      (!params.subcategorySlug || demoSubcategory?.slug === params.subcategorySlug)
-      ? [demo]
-      : [];
-    const remoteIds = new Set(list.map((business) => business.id));
-    list = [...demoMatches.filter((business) => !remoteIds.has(business.id)), ...list];
   }
 
-  if (params.categorySlug) {
-    const category = directory.categories.find((item) => item.slug === params.categorySlug);
-    list = list.filter((business) => business.category_id === category?.id);
-  }
-  if (params.subcategorySlug) {
-    const category = directory.categories.find((item) => item.slug === params.categorySlug);
-    const subcategory = directory.subcategories.find(
-      (item) => item.category_id === category?.id && item.slug === params.subcategorySlug,
-    );
-    list = list.filter((business) => business.subcategory_id === subcategory?.id);
-  }
+  if (category) list = list.filter((business) => business.category_id === category.id);
+  if (subcategory) list = list.filter((business) => business.subcategory_id === subcategory.id);
   if (params.citySlug && !configured) {
     list = list.filter((business) => business.city_id === params.citySlug);
   }
@@ -303,17 +268,15 @@ export async function getBusinesses(params: {
 }
 
 export async function getBusinessById(id: string): Promise<Business | null> {
-  const seedFallback = seedBusinesses.find((business) => business.id === id && business.status === "approved") || null;
-  if (!configured) return normalizeSeedBusiness(seedFallback, seedCategories, seedSubcategories);
+  if (!configured) return seedBusinesses.find(business => business.id === id && business.status === "approved") ?? null;
   const directory = await getDirectory();
-  const fallback = normalizeSeedBusiness(seedFallback, directory.categories, directory.subcategories);
   const { data, error } = await supabase
     .from("businesses")
     .select("*, online_shop_details(*)")
     .eq("id", id)
     .eq("status", "approved")
     .maybeSingle();
-  if (error || !data) return fallback;
+  if (error || !data) return null;
   const business = data as Business;
   const intents: SearchIntent[] = [];
   const category = directory.categories.find((c) => c.id === business.category_id);

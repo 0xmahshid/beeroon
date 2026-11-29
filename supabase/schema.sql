@@ -2043,7 +2043,9 @@ where instagram is not null
    or whatsapp is not null;
 
 create index if not exists businesses_social_links_gin_idx
-  o-- Replace the old online-shop submission function with the social-links-aware version.
+  on public.businesses using gin (social_links);
+
+-- Replace the old online-shop submission function with the social-links-aware version.
 -- Security hardening keeps public reads/writes on anon and limits the RPC to anon.
 create index if not exists businesses_category_id_idx on public.businesses (category_id);
 create index if not exists businesses_city_id_idx on public.businesses (city_id);

@@ -1,0 +1,54 @@
+plugins {
+    id "com.android.application" version "8.13.2"
+}
+
+def releaseKey = providers.environmentVariable("BEEROON_ANDROID_SIGNING_STORE").orNull
+def releasePasswordFile = providers.environmentVariable("BEEROON_ANDROID_SIGNING_PASSWORD_FILE").orNull
+if ((releaseKey == null) != (releasePasswordFile == null)) {
+    throw new GradleException("Set both Beeroon signing file paths to sign the release.")
+}
+
+android {
+    namespace "app.beeroon.directory"
+    compileSdk {
+        version = release(36) {
+            minorApiLevel = 1
+        }
+    }
+    buildToolsVersion "36.1.0"
+
+    defaultConfig {
+        applicationId "app.beeroon.directory"
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        if (releaseKey != null) {
+            release {
+                storeFile file(releaseKey)
+                storeType "PKCS12"
+                storePassword file(releasePasswordFile).getText("UTF-8").trim()
+                keyAlias "beeroon-release"
+                keyPassword storePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseKey != null) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0"
+}

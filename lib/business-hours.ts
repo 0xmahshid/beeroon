@@ -111,7 +111,7 @@ export function isOpenNow(rawHours: string | null | undefined, date: Date = new 
 export function formatOpenStatus(status: OpenStatus): string {
   switch (status.kind) {
     case "open_24":
-      return "شبانه‌روزی باز است";
+      return "۲۴ ساعته باز است";
     case "open_until":
       return "تا " + status.until + " باز است";
     case "closed_opening_at":

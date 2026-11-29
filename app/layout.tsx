@@ -1,53 +1,67 @@
 import type { Metadata, Viewport } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
-import "./globals.css";
 import Header from "@/components/Header";
 import HydrateLocationFromStorage from "@/components/HydrateLocationFromStorage";
 import { getCities } from "@/lib/data";
 import { getNeighborhoods } from "@/lib/neighborhoods";
+import PwaRegistration from "./pwa";
+import "./globals.css";
+
+const title = "بیرون | قبل از بیرون رفتن، بیرون رو چک کن";
+const description = "کافه، فروشگاه یا خدمات شهرت را پیدا کن و نشانی، ساعت کاری و راه تماس را ببین.";
 
 export const metadata: Metadata = {
   metadataBase: process.env.NEXT_PUBLIC_SITE_URL
     ? new URL(process.env.NEXT_PUBLIC_SITE_URL)
     : undefined,
-  title: "بیرون | قبل از بیرون زدن، بیرون رو چک کن.",
-  description:
-    "کسب‌وکارهای نزدیکت را جست‌وجو کن و نشانی، ساعت کاری و راه تماس را ببین.",
-  icons: { icon: "/beeroon-logo.png", apple: "/beeroon-logo.png" },
+  title,
+  description,
+  icons: { icon: "/icons/beeroon-192.png", apple: "/icons/beeroon-180.png" },
+  appleWebApp: { capable: true, title: "بیرون", statusBarStyle: "default" },
   openGraph: {
-    title: "بیرون | قبل از بیرون زدن، بیرون رو چک کن.",
-    description:
-      "در بیرون کسب‌وکارهای محلی را پیدا کن؛ نشانی، ساعت کاری و راه تماس را ببین.",
+    title,
+    description,
     type: "website",
     locale: "fa_IR",
     siteName: "بیرون",
-    images: [{ url: "/beeroon-og.png", width: 1200, height: 630, alt: "لوگوی بیرون" }],
+    images: [{ url: "/city/beeroon-social.jpg", width: 1200, height: 630, alt: "کافه‌ای در شهر" }],
   },
-  twitter: { card: "summary_large_image", images: ["/beeroon-og.png"] },
+  twitter: { card: "summary_large_image", images: ["/city/beeroon-social.jpg"] },
   robots: { index: true, follow: true },
 };
-export const viewport: Viewport = { themeColor: "#d51f4f" };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const cities = await getCities();
-  const neighborhoods = await getNeighborhoods();
+export const viewport: Viewport = { themeColor: "#fffbf4" };
+
+async function SiteHeader() {
+  const [cities, neighborhoods] = await Promise.all([getCities(), getNeighborhoods()]);
+  return <Header cities={cities} neighborhoods={neighborhoods} />;
+}
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fa" dir="rtl">
+      <head><link rel="manifest" href="/manifest.webmanifest" /></head>
       <body>
-        <Suspense fallback={<div className="h-[75px] bg-white" />}>
-          <Header cities={cities} neighborhoods={neighborhoods} />
+        <a className="b-skip" href="#main-content">رفتن به محتوای صفحه</a>
+        <Suspense fallback={<div className="b-header-placeholder" />}>
+          <SiteHeader />
         </Suspense>
         <Suspense fallback={null}>
           <HydrateLocationFromStorage />
         </Suspense>
-        <main>{children}</main>
-        <footer className="border-t border-[#eadfe3] bg-white">
-          <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-8 text-xs text-[#8b7b84] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-            <span>© {new Date().getFullYear()} بیرون · فهرست کسب‌وکارهای محلی</span>
-            <div className="flex gap-4">
-              <a href="/#directory">دسته‌بندی‌ها</a>
-              <a href="/register-business">ثبت کسب‌وکار</a>
-              <a href="/register-online-shop">ثبت آنلاین‌شاپ</a>
+        <main id="main-content" tabIndex={-1}>{children}</main>
+        <footer className="b-footer">
+          <div className="b-wrap b-footer-inner">
+            <Link href="/" className="b-brand b-footer-brand">بیرون<span className="b-brand-dot" aria-hidden="true">.</span></Link>
+            <div className="b-footer-links">
+              <Link href="/#directory">دسته‌ها</Link>
+              <Link href="/register-business">ثبت کسب‌وکار</Link>
+              <Link href="/register-online-shop">ثبت فروشگاه آنلاین</Link>
+              <Link href="/privacy">حریم خصوصی</Link>
+              <a href="/downloads/beeroon-android.apk" download>دانلود اندروید</a>
+              <a href="https://t.me/Beeroonbot" rel="noopener noreferrer">ربات پیگیری</a>
+              <PwaRegistration />
             </div>
           </div>
         </footer>

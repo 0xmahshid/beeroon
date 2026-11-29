@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "بیرون",
+  "short_name": "بیرون",
+  "description": "قبل از بیرون رفتن، بیرون رو چک کن",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fffbf4",
+  "theme_color": "#fffbf4",
+  "categories": ["lifestyle", "shopping"],
+  "icons": [
+    { "src": "/icons/beeroon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/beeroon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/beeroon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "پیدا کردن کسب‌وکار", "url": "/search" },
+    { "name": "ثبت کسب‌وکار", "url": "/register-business" }
+  ]
+}
