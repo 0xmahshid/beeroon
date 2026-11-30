@@ -12,16 +12,14 @@
 .consultation-hero p { margin: .55rem 0; line-height: 1.8; }
 .consultation-hero p:first-child { font-weight: 850; }
 .consultation-hero .member-primary { margin-top: .5rem; }
-.consultation-hero-icon {
+.consultation-hero-logo {
   aspect-ratio: 1;
-  background: var(--b-gold, #ffecb2);
+  background: #441a4c;
   border-radius: 1.65rem;
-  display: grid;
-  place-items: center;
+  height: auto;
   transform: rotate(7deg);
   width: clamp(3.75rem, 14vw, 7rem);
 }
-.consultation-hero-icon svg { width: 58%; height: auto; }
 .consultation-page h2 { font-size: clamp(1.25rem, 4vw, 1.6rem); font-weight: 900; margin: 0 0 .45rem; }
 .consultation-plans > p { line-height: 1.75; margin: 0 0 1rem; }
 .consultation-plan-details { background: white; border: 1px solid var(--b-line, #e8e1d6); border-radius: 1rem; margin-block: .65rem; }
@@ -75,7 +73,7 @@
 
 @media (max-width: 32rem) {
   .consultation-hero { grid-template-columns: minmax(0, 1fr); }
-  .consultation-hero-icon { grid-row: 1; }
+  .consultation-hero-logo { grid-row: 1; }
   .consultation-hero .member-primary { width: 100%; }
   .consultation-form select { text-overflow: ellipsis; }
 }

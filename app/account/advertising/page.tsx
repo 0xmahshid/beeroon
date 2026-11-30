@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { accountUrl } from "@/lib/account-routing";
@@ -75,12 +76,7 @@ export default async function AdvertisingPage({ searchParams }: { searchParams: 
           <p>برای معرفی کسب‌وکارت، از فیلم‌برداری و مدیریت پیج تا ساخت سایت، رایگان با تیم Go2Viral مشورت کن.</p>
           {businesses.length > 0 && <a className="member-primary" href="#consultation">درخواست مشاورهٔ رایگان</a>}
         </div>
-        <div className="consultation-hero-icon" aria-hidden="true">
-          <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 13v-2a2 2 0 0 1 2-2h3l8-5v15l-8-4H6a2 2 0 0 1-2-2Z" />
-            <path d="m7 15 1.5 5h3l-1.6-4.5M20 9l2-1M20 12h2M20 15l2 1" />
-          </svg>
-        </div>
+        <Image className="consultation-hero-logo" src="/brand/go2viral-logo.jpg" alt="" width={112} height={112} />
       </header>
 
       <section className="consultation-plans" aria-labelledby="consultation-plans-title">
