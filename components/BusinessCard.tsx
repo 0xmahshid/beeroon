@@ -67,6 +67,7 @@ export default function BusinessCard({ b, categoryName, searchId, query, city, n
           {b.price_tier && <span>{priceLabel[b.price_tier]}</span>}
           {installmentLabels(b.installment_methods).length > 0 && <span className="is-open">خرید قسطی</span>}
         </div>
+        {b.matchedOffering && <p className="directory-card-offering"><span>ثبت‌شده در پروفایل</span><strong>{b.matchedOffering}</strong></p>}
         {(b.address || b.distanceKm != null) && (
           <p className="directory-card-address">
             <span aria-hidden="true">⌖</span> {b.address}

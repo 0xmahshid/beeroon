@@ -7,6 +7,7 @@ export type OwnedBusinessFields = {
   phone: string;
   show_phone?: boolean;
   installment_methods?: InstallmentMethod[];
+  offerings?: string[];
   category_id?: string | null;
   subcategory_id?: string | null;
   address?: string | null;

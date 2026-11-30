@@ -245,6 +245,16 @@ export default async function BusinessPage({ params, searchParams }: { params: P
       </div>
 
       <div className="profile-grid">
+        {Boolean(business.offerings?.length) && (
+          <section className="profile-panel" aria-labelledby="profile-offerings">
+            <h2 id="profile-offerings">کالاها و خدمات</h2>
+            <ul className="profile-offerings-list">
+              {business.offerings?.map(label => <li key={label}>{label}</li>)}
+            </ul>
+            <p className="profile-offerings-hint">{telephone ? <a href={telephone}>برای پرسیدن سایز یا موجودی امروز تماس بگیر.</a>
+              : "برای پرسیدن جزئیات و موجودی امروز، از راه‌های ارتباطی فروشگاه استفاده کن."}</p>
+          </section>
+        )}
         {hasDetails && (
           <section className="profile-panel">
             <h2>اطلاعات کسب‌وکار</h2>

@@ -6,7 +6,7 @@ import { handleTelegramSignInMessage } from "./telegram-sign-in.server";
 import { type TelegramConfig, telegramCall, telegramConfig, telegramMessage } from "./telegram";
 
 type Service = NonNullable<ReturnType<typeof createSupabaseServiceClient>>;
-const BUSINESS_FIELDS = "id,name,city_id,business_type,address,phone,instagram,telegram,website_url,neshan,short_description,business_reviews(version,verification_phone),online_shop_details(website_url,specialty_category,shipping_area)";
+const BUSINESS_FIELDS = "id,name,city_id,business_type,address,phone,instagram,telegram,website_url,neshan,short_description,offerings,business_reviews(version,verification_phone),online_shop_details(website_url,specialty_category,shipping_area)";
 const CALLBACK = /^review:(a|r):([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}):(\d{1,10})$/;
 const LINK_START = /^\/start(?:@(?:[A-Za-z0-9_]{5,32}))? link_([A-Za-z0-9_-]{32})$/;
 const PRIVATE_PHONE_LINE = "شمارهٔ خصوصی بررسی";
@@ -29,6 +29,7 @@ type PendingBusiness = {
   website_url: string | null;
   neshan: string | null;
   short_description: string | null;
+  offerings?: string[] | null;
   business_reviews?: ReviewDetails | ReviewDetails[] | null;
   online_shop_details?: OnlineShop | OnlineShop[] | null;
 };
@@ -57,6 +58,7 @@ function pendingText(business: PendingBusiness, privatePhone: string | null | un
   const specialty = field(shop?.specialty_category);
   const shipping = field(shop?.shipping_area);
   const description = field(business.short_description, 350);
+  const offerings = business.offerings?.map((label) => field(label, 60)).filter(Boolean).join("، ");
   return [
     "کسب‌وکار در انتظار بررسی",
     "",
@@ -72,6 +74,7 @@ function pendingText(business: PendingBusiness, privatePhone: string | null | un
     telegram && `تلگرام: ${telegram}`,
     specialty && `نوع محصولات: ${specialty}`,
     shipping && `محدودهٔ ارسال: ${shipping}`,
+    offerings && `کالاها و خدمات: ${offerings}`,
     description && `معرفی: ${description}`,
     "",
     "بررسی دستی پشتیبانی",
@@ -81,6 +84,7 @@ function pendingText(business: PendingBusiness, privatePhone: string | null | un
     online
       ? "۲. فروشگاه یا کانال رسمی و روش سفارش و ارسال را بررسی کن."
       : "۲. نشانی را با موقعیت روی نقشه یا نشانی منتشرشده در صفحهٔ رسمی مقایسه کن.",
+    offerings && "کالاها و خدمات ثبت‌شده را هم با اطلاعات فروشنده تطبیق بده.",
     "۳. بعد از تطبیق اطلاعات تأیید کن. اگر اطلاعات هنوز قابل تأیید نیست، درخواست را رد کن.",
     "",
     `شناسه: ${business.id}`,

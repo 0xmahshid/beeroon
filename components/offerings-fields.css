@@ -1,0 +1,32 @@
+.offering-fields {
+  display: grid;
+  gap: .45rem;
+  width: 100%;
+  min-width: 0;
+  margin-block: 1rem;
+  color: var(--b-ink, #183754);
+}
+.offering-fields legend, .offering-fields > label { font-weight: 850; }
+.offering-fields legend small { margin-inline-start: .35rem; font-size: .8rem; font-weight: 600; }
+.offering-fields p { font-size: .85rem; line-height: 1.65; margin: 0; }
+.offering-fields textarea {
+  width: 100%;
+  padding: .65rem .8rem;
+  background: var(--b-paper, #fffbf4);
+  border: 1px solid var(--b-line, #e8e1d6);
+  border-radius: .85rem;
+  resize: vertical;
+}
+.offering-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+.offering-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 2.75rem;
+  padding: .35rem .6rem;
+  border: 1px solid var(--b-line, #e8e1d6);
+  border-radius: .85rem;
+  cursor: pointer;
+}
+.offering-options input { accent-color: var(--b-green, #11614c); }
+.offering-fields .offering-error { color: #852d3a; }

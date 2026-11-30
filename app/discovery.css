@@ -201,6 +201,13 @@
   font-weight: 700;
 }
 
+.directory-inquiries > p {
+  margin: 0 0 13px;
+  color: var(--b-muted, #536b79);
+  font-size: .94rem;
+  line-height: 1.75;
+}
+
 .directory-filters {
   margin-bottom: 18px;
   border: 1px solid var(--b-line, #d8dedc);
@@ -450,6 +457,17 @@
   background: #f8e9df;
   color: #873d23;
 }
+
+.directory-card-offering {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: #edf5eb;
+  overflow-wrap: anywhere;
+}
+.directory-card-offering span { color: #395d4b; font-size: .76rem; font-weight: 750; }
+.directory-card-offering strong { color: var(--b-ink, #183754); font-size: .92rem; }
 
 .directory-card-actions {
   display: flex;

@@ -100,3 +100,7 @@
   .directory-profile .profile-hero.has-photo { grid-template-columns: minmax(0, 1fr) 68px; }
   .directory-profile .profile-photo { width: 68px; height: 68px; align-self: start; object-fit: cover; }
 }
+.profile-offerings-list { display: flex; flex-wrap: wrap; gap: .4rem; margin: .7rem 0; padding: 0; list-style: none; }
+.profile-offerings-list li { border-radius: .65rem; background: var(--b-periwinkle, #e4e9ff); padding: .35rem .65rem; font-weight: 750; overflow-wrap: anywhere; }
+.profile-panel .profile-offerings-hint { font-size: .87rem; margin-block: .55rem 0; }
+.profile-offerings-hint a { text-decoration: underline; text-underline-offset: .2em; }

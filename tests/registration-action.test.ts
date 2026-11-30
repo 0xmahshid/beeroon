@@ -70,4 +70,27 @@ describe("server-rendered registration", () => {
       business: { phone: "05123456789", social_links: { instagram: "@qa_store" } },
     });
   });
+
+  it("keeps selected and typed offerings across steps and lets an owner clear the list", () => {
+    const form = new FormData();
+    form.set("offerings_present", "yes");
+    form.append("offerings", "لباس دخترانه");
+    form.set("offering_extra", "کفش بچگانه، لباس دخترانه\nشلوار سوارکاری");
+    const earlier = {
+      name: "فروشگاه آزمایشی", category_id: taxonomyId, city_id: "mashhad",
+      phone: "۰۵۱۲۳۴۵۶۷۸۹", address: "خیابان نمونه، پلاک یک",
+    };
+    const { values, overflow } = readRegistrationValues(form, earlier);
+    expect(overflow).toEqual({});
+    const offerings = ["لباس دخترانه", "کفش بچگانه", "شلوار سوارکاری"];
+    expect(values.offerings).toEqual(offerings);
+    expect(readRegistrationValues(new FormData(), values).values.offerings).toEqual(offerings);
+    expect(validateRegistration(buildRegistrationInput(values, "physical", emptyRegistrationState().requestId, null))?.business.offerings).toEqual(offerings);
+
+    form.delete("offerings");
+    form.delete("offering_extra");
+    expect(readRegistrationValues(form, values).values.offerings).toEqual([]);
+    form.set("offering_extra", "الف".repeat(61));
+    expect(readRegistrationValues(form, values).overflow.offerings).toEqual(expect.any(String));
+  });
 });

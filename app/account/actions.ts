@@ -6,9 +6,11 @@ import { accountOrigin } from "@/lib/account-origin";
 import { accountReturnPath, accountUrl } from "@/lib/account-routing";
 import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supabase-server";
 import { TELEGRAM_AUTH_EMAIL_DOMAIN } from "@/lib/telegram-sign-in.server";
+import { PHONE_AUTH_EMAIL_DOMAIN } from "@/lib/phone-auth";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
-import { deleteOwnedBusiness, setOwnedBusinessInstallments, setOwnedBusinessPhoneVisibility } from "@/lib/owned-business.server";
+import { deleteOwnedBusiness, setOwnedBusinessInstallments, setOwnedBusinessOfferings, setOwnedBusinessPhoneVisibility } from "@/lib/owned-business.server";
 import { INSTALLMENT_OPTIONS, isInstallmentMethod } from "@/lib/installments";
+import { readOfferings } from "@/lib/offerings";
 
 function read(form: FormData, key: string) {
   const value = form.get(key);
@@ -17,6 +19,7 @@ function read(form: FormData, key: string) {
 
 function validEmail(value: string) {
   return value.length < 255 && !value.endsWith("@" + TELEGRAM_AUTH_EMAIL_DOMAIN)
+    && !value.endsWith("@" + PHONE_AUTH_EMAIL_DOMAIN)
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
@@ -92,6 +95,19 @@ export async function changeInstallmentMethods(id: string, form: FormData) {
   if (changed) revalidatePath("/business/" + id);
   revalidatePath("/account");
   redirect("/account?status=" + (changed ? "installments-changed" : "listing-change-failed") + "#member-businesses");
+}
+
+export async function changeBusinessOfferings(id: string, form: FormData) {
+  const offerings = readOfferings(form);
+  if (!offerings) redirect("/account?status=invalid-offerings#member-businesses");
+  const supabase = await createSupabaseServerClient();
+  const changed = await setOwnedBusinessOfferings(supabase, id, offerings).catch(() => false);
+  if (changed) {
+    revalidatePath("/business/" + id);
+    revalidatePath("/search");
+  }
+  revalidatePath("/account");
+  redirect("/account?status=" + (changed ? "offerings-changed" : "listing-change-failed") + "#member-businesses");
 }
 
 export async function removeMemberAccount(form: FormData) {

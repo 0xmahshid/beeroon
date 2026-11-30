@@ -3,6 +3,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { cookies } from "next/headers";
 import { isValidUuid } from "./rate-limit";
 import { INSTALLMENT_OPTIONS, isInstallmentMethod } from "./installments";
+import { readOfferings } from "./offerings";
 import { PAYMENT_OPTIONS, SHIPPING_OPTIONS, registrationPhone, websiteLink } from "./registration";
 import { SOCIAL_NETWORKS, type SocialLinks } from "./social";
 
@@ -18,7 +19,7 @@ const basicLengths = {
 };
 const fields = Object.keys(basicLengths) as (keyof typeof basicLengths)[];
 type TextField = (typeof fields)[number] | SocialField;
-type ChoiceField = "shipping_methods" | "payment_methods" | "installment_methods";
+type ChoiceField = "shipping_methods" | "payment_methods" | "installment_methods" | "offerings";
 type ErrorField = TextField | ChoiceField | "confirmation" | "photo";
 
 export type RegistrationFormValues = Partial<Record<TextField, string>> & Partial<Record<ChoiceField, string[]>>;
@@ -111,6 +112,11 @@ export function readRegistrationValues(form: FormData, previous: RegistrationFor
   const overflow: RegistrationFormState["fieldErrors"] = {};
   for (const field of fields) readField(field, basicLengths[field]);
   if (form.has("show_phone_present")) values.show_phone = form.get("show_phone") === "yes" ? "yes" : "no";
+  if (form.has("offerings_present")) {
+    const offerings = readOfferings(form);
+    if (offerings) values.offerings = offerings;
+    else overflow.offerings = "تا ۱۲ مورد بنویس. هر مورد باید بین ۲ تا ۶۰ کاراکتر باشه.";
+  }
   for (const network of SOCIAL_NETWORKS) readField(`social_${network.key}`, 250);
   const choices = [
     ["shipping_methods", SHIPPING_OPTIONS],

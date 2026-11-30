@@ -42,7 +42,7 @@ describe("location and quality ranking", () => {
           { ...sample, id: "far", name: "مغازه ارغوان", lat: 36.312, lng: 59.6042, hours: "۲۴ ساعته" },
           { ...sample, id: "closest-adults", name: "پوشاک مهتاب", subcategory_id: adults.id, lat: 36.2975, lng: 59.6042 },
           { ...sample, id: "near", name: "کوچولو", lat: 36.298, lng: 59.6042, hours: "تعطیل" },
-          { ...sample, id: "other-city", name: "لباس بچگانه", city_id: "tehran", lat: 36.2976, lng: 59.6042 },
+          { ...sample, id: "other-city", name: "آبی", offerings: ["لباس کودک"], city_id: "tehran", lat: 35.7577, lng: 51.4101 },
         ],
       };
     });
@@ -54,6 +54,9 @@ describe("location and quality ranking", () => {
       expect(results[0].distanceKm).toBeLessThan(results[1].distanceKm!);
       const onlyOpen = await getBusinesses({ ...options, filters: { openNow: true }, sortMode: "distance" });
       expect(onlyOpen.map(({ id }) => id)).toEqual(["far"]);
+      const otherCity = await getBusinesses({ citySlug: "tehran", query: "لباس بچگونه" });
+      expect(otherCity.map(({ id, matchedOffering }) => ({ id, matchedOffering })))
+        .toEqual([{ id: "other-city", matchedOffering: "لباس کودک" }]);
     } finally {
       vi.doUnmock("../lib/seed");
     }

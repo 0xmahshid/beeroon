@@ -217,11 +217,20 @@
   display: grid;
   gap: .85rem;
 }
-.member-telegram + .member-email {
-  margin-top: 1.25rem;
+.member-methods {
+  display: grid;
+  gap: .8rem;
+}
+.member-methods:not(:first-child) { margin-top: 1rem; }
+.member-method { min-width: 0; }
+.member-method > summary { display: list-item; cursor: pointer; list-style-position: inside; width: 100%; }
+.member-method > :not(summary) { margin-top: .6rem; }
+.member-method .member-fields { margin-block: .75rem 0; }
+.member-email {
   padding-top: .5rem;
   border-top: 1px solid var(--b-line, #e8e1d6);
 }
+.member-reset-link { display: inline-flex; margin-top: .65rem; text-decoration: underline; text-underline-offset: .18em; }
 .member-email summary {
   min-height: 2.75rem;
   padding-block: .55rem;

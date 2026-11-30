@@ -1,6 +1,8 @@
 import type { InputHTMLAttributes, ReactNode } from "react";
 import { PAYMENT_OPTIONS, SHIPPING_OPTIONS } from "@/lib/registration";
 import { INSTALLMENT_OPTIONS, installmentLabels } from "@/lib/installments";
+import { clothingSuggestions, ridingSuggestions } from "@/lib/offerings";
+import OfferingsFields from "@/components/OfferingsFields";
 import { SOCIAL_NETWORKS, type SocialNetworkKey } from "@/lib/social";
 import type { Category, City, Subcategory } from "@/lib/types";
 import { readRegistrationFormState, submitRegistrationForm } from "@/app/register-business/actions";
@@ -84,6 +86,9 @@ export default function RegistrationWizard({
   const hasErrors = Boolean(error || Object.values(errors).some(Boolean));
   const publicPhone = text("show_phone") === "yes";
   const installmentMethods = list("installment_methods");
+  const offerings = list("offerings");
+  const suggestions = category?.slug === "fashion" || category?.slug === "family" ? clothingSuggestions
+    : category?.slug === "sport" || registeredSpecialty?.slug === "sports-store" ? ridingSuggestions : [];
   const accessibility = (name: string) => ({
     id: fieldName(name),
     name,
@@ -163,7 +168,7 @@ export default function RegistrationWizard({
             </div>
             <details className={styles.details}>
               <summary>چه اطلاعاتی منتشر می‌شه؟</summary>
-              <p>بعد از تأیید، نام، شهر، نشانی کسب‌وکار، توضیح، عکس و راه‌های ارتباطی که وارد می‌کنی روی صفحهٔ عمومی میاد. نمایش شمارهٔ تماس رو در مرحلهٔ بعد خودت انتخاب می‌کنی.</p>
+              <p>بعد از تأیید، نام، شهر، نشانی، توضیح، عکس، کالاها و خدمات و راه‌های ارتباطی که وارد می‌کنی روی صفحهٔ عمومی میاد. نمایش شمارهٔ تماس رو در مرحلهٔ بعد خودت انتخاب می‌کنی.</p>
               <a className={styles.textButton} href="/privacy#verification">روش بررسی پشتیبانی</a>
             </details>
           </section>
@@ -197,6 +202,7 @@ export default function RegistrationWizard({
             </div>
             <Choices name="installment_methods" legend="فروش اقساطی (اختیاری)" items={INSTALLMENT_OPTIONS} selected={installmentMethods} />
             <p className="reg-photo-hint">روش‌هایی که الان ارائه می‌کنی رو انتخاب کن تا در جست‌وجوی خرید قسطی و صفحهٔ کسب‌وکارت نمایش داده بشن.</p>
+            {!online && <OfferingsFields id="registration-offerings" selected={offerings} suggestions={suggestions} error={errors.offerings} />}
             <details className={styles.details} open={online || Boolean(errors.neshan || errors.website_url || Object.keys(errors).some(key => key.startsWith("social_")))}>
               <summary>{online ? "پیج یا کانال سفارش" : "سایت، نقشه و شبکه‌های اجتماعی"}</summary>
               {online && <p>برای سفارش، سایت یا دست‌کم یکی از راه‌های ارتباطی زیر رو وارد کن.</p>}
@@ -240,6 +246,7 @@ export default function RegistrationWizard({
               <div><dt>شماره تماس</dt><dd dir="ltr">{text("phone")}</dd></div>
               <div><dt>نمایش شماره</dt><dd>{publicPhone ? "عمومی بعد از تأیید" : "خصوصی، برای پشتیبانی"}</dd></div>
               <div><dt>فروش اقساطی</dt><dd>{installmentLabels(installmentMethods).join("، ") || "اعلام نشده"}</dd></div>
+              {offerings.length > 0 && <div><dt>کالا و خدمات</dt><dd>{offerings.join("، ")}</dd></div>}
               <div><dt>{online ? "محدودهٔ ارسال" : "نشانی"}</dt><dd>{text(online ? "shipping_area" : "address")}</dd></div>
             </dl>
             <div className={styles.photo}>

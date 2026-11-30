@@ -19,7 +19,7 @@ const shortcuts = [
   { slug: "online-shops", label: "فروشگاه آنلاین", tone: "mint" },
 ] as const;
 
-const suggestions = ["کافه", "گل‌فروشی", "دندان‌پزشک"];
+const suggestions = ["لباس بچگانه", "شلوار سوارکاری", "کافه"];
 
 export default function HomeDiscovery({ cities, city, neighborhood, categorySlugs }: {
   cities: City[]; city: City; neighborhood?: string; categorySlugs: string[];

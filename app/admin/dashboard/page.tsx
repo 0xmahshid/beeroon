@@ -69,6 +69,7 @@ export default function Dashboard() {
       <header className={styles.banner}>
         <div><h1>مدیریت کسب‌وکارها</h1><p>درخواست‌ها رو بررسی کن و نتیجه رو ثبت کن.</p></div>
         <div className={styles.actions}>
+          <Link href="/admin/dashboard/reports">گزارش‌های کاربران</Link>
           <Link href="/admin/dashboard/new" className={styles.primary}>افزودن کسب‌وکار</Link>
           <button type="button" onClick={logout}>خروج</button>
         </div>

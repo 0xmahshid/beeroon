@@ -1,6 +1,7 @@
 import { isValidUuid } from "./rate-limit";
 import { normalizePhone } from "./persian";
 import { isInstallmentMethod, INSTALLMENT_OPTIONS } from "./installments";
+import { normalizeOfferings } from "./offerings";
 import { SOCIAL_NETWORKS, mergeSocialLinks } from "./social";
 
 export const SHIPPING_OPTIONS = [
@@ -65,6 +66,8 @@ export function validateRegistration(value: unknown) {
   const installmentMethods = data.installment_methods;
   if (installmentMethods !== undefined && (!Array.isArray(installmentMethods) ||
       installmentMethods.length > INSTALLMENT_OPTIONS.length || !installmentMethods.every(isInstallmentMethod))) return null;
+  const offerings = data.offerings === undefined ? undefined : normalizeOfferings(data.offerings);
+  if (offerings === null) return null;
   const address = field(data, "address");
   const short_description = field(data, "short_description");
   const hours = field(data, "hours");
@@ -91,6 +94,7 @@ export function validateRegistration(value: unknown) {
     address: address || null, short_description: short_description || null,
     hours: hours || null, website_url: website_url || null, neshan: neshan || null,
     image_url: image_url || null, social_links,
+    ...(offerings === undefined ? {} : { offerings }),
     ...(Array.isArray(installmentMethods) ? { installment_methods: INSTALLMENT_OPTIONS.map(([method]) => method).filter(method => installmentMethods.includes(method)) } : {}),
   };
   if (!online) {

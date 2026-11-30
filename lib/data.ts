@@ -42,6 +42,7 @@ function rankBusinesses(
   const byCategory = new Map(categories.map((entry) => [entry.id, entry]));
   const bySubcategory = new Map(subcategories.map((entry) => [entry.id, entry]));
   const cityName = seedCities.find((city) => city.slug === params.citySlug)?.name;
+  const locality = [cityName, neighborhood?.name].filter(Boolean).join(" ");
   const canMeasureDistance = neighborhood && (neighborhood.centerLat !== 0 || neighborhood.centerLng !== 0);
   const datedNow = new Date();
 
@@ -50,7 +51,7 @@ function rankBusinesses(
       const category = byCategory.get(business.category_id);
       const subcategory = business.subcategory_id ? bySubcategory.get(business.subcategory_id) : undefined;
       const match = search && matchBusinessSearch(search, {
-        name: business.name, category, subcategory, locality: cityName, terms: business.search_terms,
+        name: business.name, category, subcategory, locality, terms: business.search_terms, offerings: business.offerings,
         address: business.address, summary: business.short_description,
       }, allowTypo);
       if (search && !match) return [];
@@ -61,7 +62,7 @@ function rankBusinesses(
       const updatedAt = business.updated_at || business.created_at;
       const tier = match?.tier ?? 0;
       const score = computeScore({
-        relevance: tier / 5,
+        relevance: tier / 6,
         distanceKm: dist,
         openNow: isOpenNow(business.hours, datedNow) ?? false,
         profileCompleteness: computeProfileCompleteness(business),
@@ -70,7 +71,7 @@ function rankBusinesses(
       });
 
       return [{
-        ...business, distanceKm: dist, score, tier, updatedAt,
+        ...business, distanceKm: dist, score, tier, updatedAt, matchedOffering: match?.offering,
         matchReason: buildMatchReason(match?.intent, category, subcategory),
       }];
     });

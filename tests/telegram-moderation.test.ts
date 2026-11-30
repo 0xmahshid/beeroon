@@ -69,6 +69,7 @@ describe("Telegram moderation", () => {
   it("posts the manual in-person checklist and private phone to the administrator's protected chat", async () => {
     from.mockReturnValue(databaseRow({
       id: businessId, name: "قهوه‌خانه", city_id: "mashhad", business_type: "physical", phone: "05120000000",
+      offerings: ["قهوه ترک", "چای ایرانی"],
       business_reviews: { version: 3, verification_phone: reviewPhone },
     }));
     expect(await notifyAdminOfBusiness(businessId)).toBe(true);
@@ -78,6 +79,7 @@ describe("Telegram moderation", () => {
     expect(card.text).toContain(`شمارهٔ خصوصی بررسی: ${reviewPhone}`);
     expect(card.text).toContain("شمارهٔ تماس عمومی: 05120000000");
     expect(card.text).toContain("نشانی را با موقعیت روی نقشه");
+    expect(card.text).toContain("کالاها و خدمات: قهوه ترک، چای ایرانی");
     expect(card.protect_content).toBe(true);
     expect(card.reply_markup.inline_keyboard[0].map((button: { callback_data: string }) => button.callback_data))
       .toEqual([`review:a:${businessId}:3`, `review:r:${businessId}:3`]);

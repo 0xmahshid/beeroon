@@ -1,14 +1,7 @@
 "use client";
 
 import { useState } from "react";
-
-const REASONS: { key: string; label: string }[] = [
-  { key: "wrong_phone", label: "شماره تماس اشتباه است" },
-  { key: "wrong_address", label: "نشانی اشتباه است" },
-  { key: "closed", label: "کسب‌وکار دیگر فعال نیست" },
-  { key: "wrong_category", label: "دسته‌بندی درست نیست" },
-  { key: "other", label: "دلیل دیگر" },
-];
+import { businessReportReasons } from "@/lib/business-reports";
 
 export default function ReportForm({ businessId }: { businessId: string }) {
   const [open, setOpen] = useState(false);
@@ -76,6 +69,7 @@ export default function ReportForm({ businessId }: { businessId: string }) {
             setStatus("idle");
             setErrorMsg("");
           }}
+          disabled={status === "loading"}
           className="directory-button"
         >
           بستن
@@ -91,18 +85,18 @@ export default function ReportForm({ businessId }: { businessId: string }) {
           <fieldset>
             <legend>دلیل گزارش</legend>
             <div className="directory-checks">
-              {REASONS.map((item) => (
-                <label key={item.key}>
-                  <input type="radio" name="report_reason" value={item.key} checked={reason === item.key} onChange={() => setReason(item.key)} required />
-                  {item.label}
+              {Object.entries(businessReportReasons).map(([value, label]) => (
+                <label key={value}>
+                  <input type="radio" name="report_reason" value={value} checked={reason === value} onChange={() => setReason(value)} required />
+                  {label}
                 </label>
               ))}
             </div>
           </fieldset>
 
           <label className="directory-report-note">
-            توضیح بیشتر (اختیاری)
-            <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} rows={3} placeholder="ایراد رو توضیح بده…" />
+            {reason === "wrong_offering" ? "کدام کالا یا خدمت؟ (اختیاری)" : "توضیح بیشتر (اختیاری)"}
+            <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} rows={3} />
           </label>
 
           {status === "error" && errorMsg && <p className="directory-report-result" role="alert">{errorMsg}</p>}

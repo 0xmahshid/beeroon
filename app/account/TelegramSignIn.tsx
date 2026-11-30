@@ -6,7 +6,7 @@ const endpoint = "/api/account/telegram-auth";
 
 type Challenge = { pin: string; botUrl: string; expiresAt: number };
 
-export default function TelegramSignIn({ next }: { next: string }) {
+export default function TelegramSignIn({ next, enabled }: { next: string; enabled: boolean }) {
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -105,11 +105,11 @@ export default function TelegramSignIn({ next }: { next: string }) {
   return (
     <div className="member-telegram">
       {!challenge ? (
-        <button type="button" className="member-primary" onClick={() => void start()} disabled={busy}>
-          {busy ? "در حال ساخت کد…" : "ورود با تلگرام"}
+        <button type="button" className="member-primary" onClick={() => void start()} disabled={busy || !enabled}>
+          {busy ? "در حال ساخت کد…" : "ربات تلگرام"}
         </button>
       ) : (
-        <section className="member-telegram-steps" aria-label="ورود با تلگرام">
+        <section className="member-telegram-steps" aria-label="ربات تلگرام">
           <p>ربات بیرون رو باز کن، «شروع» رو بزن و این کد رو براش بفرست.</p>
           <div className="member-telegram-code">
             <code dir="ltr">{challenge.pin}</code>

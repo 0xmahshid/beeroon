@@ -72,6 +72,7 @@ export type Business = {
   verified_at?: string | null;
   short_description?: string | null;
   description?: string | null;
+  offerings?: string[];
   website_url?: string | null;
   online_shop_details?: OnlineShopDetails | OnlineShopDetails[] | null;
   search_terms?: string[] | null;
@@ -80,4 +81,5 @@ export type Business = {
   distanceKm?: number;
   score?: number;
   matchReason?: string;
+  matchedOffering?: string;
 };
