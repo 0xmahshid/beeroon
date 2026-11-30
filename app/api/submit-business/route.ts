@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { checkRateLimit, isValidUuid } from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { OwnedBusinessError, submitOwnedBusiness } from "@/lib/owned-business.server";
-import { notifyAdminOfBusiness } from "@/lib/telegram-moderation";
+import { drainTelegramOutbox } from "@/lib/telegram-outbox.server";
 import { validateRegistration } from "@/lib/registration";
 import { sameOriginMutation } from "@/lib/request-origin";
 
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
   try {
     const result = await submitOwnedBusiness(supabase, input);
     if (isValidUuid(result.business_id) && result.is_new) {
-      after(async () => { await notifyAdminOfBusiness(result.business_id); });
+      after(async () => { await drainTelegramOutbox(); });
     }
     return json({ id: result.business_id, status: "pending" }, result.is_new ? 201 : 200);
   } catch (error) {

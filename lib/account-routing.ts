@@ -1,4 +1,4 @@
-const returnPaths = new Set(["/account", "/register-business", "/register-online-shop"]);
+const returnPaths = new Set(["/account", "/account/advertising", "/account/pin", "/register-business", "/register-online-shop"]);
 const internalOrigin = "https://beeroon.example";
 
 export function accountReturnPath(value: unknown) {

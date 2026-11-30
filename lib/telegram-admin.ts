@@ -1,12 +1,15 @@
 import { seedCities } from "./cities";
 import type { createSupabaseServiceClient } from "./supabase-service";
 import { type TelegramConfig, telegramCall, telegramMessage } from "./telegram";
+import { showCommercialQueue } from "./telegram-commercial";
 
 type Service = NonNullable<ReturnType<typeof createSupabaseServiceClient>>;
 const labels = {
   menu: "منوی مدیریت",
   pending: "در انتظار بررسی",
   "pending-edits": "ویرایش‌های در انتظار بررسی",
+  consultations: "گو تو وایرال",
+  pins: "درخواست‌های پین",
   published: "منتشرشده‌ها",
   rejected: "ردشده‌ها",
   "deleted-listings": "کسب‌وکارهای حذف‌شده",
@@ -38,6 +41,8 @@ const COMMANDS: Record<string, Section> = {
   "/menu": "menu",
   "/pending": "pending",
   "/edits": "pending-edits",
+  "/go2viral": "consultations",
+  "/pins": "pins",
   "/published": "published",
   "/rejected": "rejected",
   "/deleted": "deleted-listings",
@@ -103,6 +108,7 @@ function showMenu(config: TelegramConfig) {
     reply_markup: {
       keyboard: [
         [labels.pending, labels["pending-edits"]],
+        [labels.consultations, labels.pins],
         [labels.published, labels.rejected],
         [labels["deleted-listings"]],
         [labels.accounts, labels["deleted-accounts"]],
@@ -236,6 +242,8 @@ export async function showAdminView(
   switch (section) {
     case "pending":
     case "pending-edits": results = await showPending(listingOffset, section); break;
+    case "consultations":
+    case "pins": results = await showCommercialQueue(supabase, config, section, listingOffset, ADMIN_LISTINGS_PAGE_SIZE); break;
     case "published":
     case "rejected": results = await showListings(supabase, config, section, listingOffset); break;
     case "deleted-listings": results = await showDeletedListings(supabase, config, accountOffset); break;

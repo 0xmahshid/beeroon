@@ -66,6 +66,7 @@ export type Business = {
   hours: string | null;
   price_tier: 1 | 2 | 3 | null;
   is_supporter: boolean;
+  pinned_until?: string | null;
   status: "pending" | "approved" | "rejected";
   created_at: string;
   updated_at?: string | null;
@@ -82,4 +83,5 @@ export type Business = {
   score?: number;
   matchReason?: string;
   matchedOffering?: string;
+  promoted?: boolean;
 };

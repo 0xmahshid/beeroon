@@ -34,7 +34,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const city = cities.find((entry) => entry.slug === selectedCity) ?? cities.find((entry) => entry.slug === DEFAULT_CITY_SLUG) ?? cities[0];
   const neighborhood = await getNeighborhoodBySlug(city.slug, selectedNeighborhood);
   const scope = { citySlug: city.slug, neighborhoodSlug: neighborhood?.slug, sortMode: filters.sort, filters };
-  const businesses = await getBusinesses({ ...scope, query: installmentSearch.term });
+  const businesses = await getBusinesses({ ...scope, query: installmentSearch.term, promotePins: true });
   const page = directoryPage(businesses, urlParams.get("page") || undefined);
   const related = businesses.length ? [] : relatedSearchCategories(installmentSearch.term, categories, subcategories);
   const inquiryTopic = related.find(({ category, specialty }) => category === "sport" && specialty === "equestrian-supplies");

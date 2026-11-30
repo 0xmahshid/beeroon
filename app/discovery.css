@@ -366,6 +366,7 @@
 }
 
 .directory-card:hover { border-color: #18375462; }
+.directory-card[data-promoted] { border-color: #b98532; }
 
 .directory-card-photo {
   display: block;
@@ -456,6 +457,11 @@
 .directory-card-badges .is-closed {
   background: #f8e9df;
   color: #873d23;
+}
+
+.directory-card-badges .is-sponsored {
+  color: #693e0a;
+  background: #ffe8ad;
 }
 
 .directory-card-offering {

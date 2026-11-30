@@ -12,7 +12,7 @@ import {
   registrationFormUrl, storeRegistrationDraft, validateRegistrationStep,
   type RegistrationActionMode, type RegistrationFormState,
 } from "@/lib/registration-action";
-import { notifyAdminOfBusiness, notifyAdminOfBusinessEdit } from "@/lib/telegram-moderation";
+import { drainTelegramOutbox } from "@/lib/telegram-outbox.server";
 
 const errors = {
   "invalid-input": "اطلاعات برای ثبت کافی نیست. شهر، دسته و راه تماس رو بررسی کن.",
@@ -177,10 +177,7 @@ export async function submitRegistrationForm(mode: RegistrationActionMode, cityS
         ? await submitOwnedBusinessEdit(supabase, input, editId, state.editPublishedAt)
         : await submitOwnedBusiness(supabase, input);
       if (result.is_new && isValidUuid(result.business_id)) {
-        after(async () => {
-          if (editId) await notifyAdminOfBusinessEdit(result.business_id);
-          else await notifyAdminOfBusiness(result.business_id);
-        });
+        after(async () => { await drainTelegramOutbox(); });
       }
       editQueued = Boolean(editId);
       state.values = {};

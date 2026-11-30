@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EDIT_REJECTION_NOTE, handleTelegramUpdate, notifyAdminOfBusiness, notifyAdminOfBusinessEdit, REJECTION_NOTE, telegramCodeDigest } from "../lib/telegram-moderation";
+import { deliverTelegramOutbox, EDIT_REJECTION_NOTE, handleTelegramUpdate, REJECTION_NOTE, telegramCodeDigest } from "../lib/telegram-moderation";
 import { readAdminCallback } from "../lib/telegram-admin";
 import { type TelegramConfig, verifyTelegramSecret } from "../lib/telegram";
 
@@ -75,7 +75,7 @@ describe("Telegram moderation", () => {
       offerings: ["قهوه ترک", "چای ایرانی"],
       business_reviews: { owner_id: ownerId, version: 3, verification_phone: reviewPhone },
     }));
-    expect(await notifyAdminOfBusiness(businessId)).toBe(true);
+    expect(await deliverTelegramOutbox({ kind: "registration-pending", entity_id: businessId, version: 3 })).toBe("sent");
     const [card] = methods("sendMessage");
     expect(card.chat_id).toBe(config.adminId);
     expect(card.text).toContain("مشهد");
@@ -95,7 +95,7 @@ describe("Telegram moderation", () => {
       business_reviews: [{ owner_id: ownerId, version: 2, verification_phone: null }],
       online_shop_details: [{ website_url: "https://example.com/shop", shipping_area: "مشهد" }],
     }));
-    expect(await notifyAdminOfBusiness(businessId)).toBe(true);
+    expect(await deliverTelegramOutbox({ kind: "registration-pending", entity_id: businessId, version: 2 })).toBe("sent");
     const [card] = methods("sendMessage");
     expect(card.text).toContain("از راه تماس رسمی کسب‌وکار");
     expect(card.text).toContain("روش سفارش و ارسال");
@@ -124,15 +124,18 @@ describe("Telegram moderation", () => {
     expect(methods("sendMessage")).toHaveLength(0);
   });
 
-  it("saves feedback and pushes it only once to the linked submitter", async () => {
+  it("saves feedback and sends it to the linked submitter through the outbox", async () => {
     rpc.mockResolvedValueOnce({ data: "rejected", error: null }).mockResolvedValueOnce({ data: "already_rejected", error: null });
-    from.mockImplementation((table: string) => databaseRow(table === "business_reviews" ? { owner_id: "owner" } :
-      table === "telegram_account_links" ? { chat_id: 1876543 } : { name: "کسب‌وکار" }));
+    from.mockImplementation((table: string) => databaseRow(table === "telegram_account_links" ? { chat_id: 1876543 } : {
+      name: "کسب‌وکار", business_reviews: { owner_id: ownerId, version: 1, rejection_reason: REJECTION_NOTE },
+    }));
     await handleTelegramUpdate(config, press("r"));
     await handleTelegramUpdate(config, press("r"));
     expect(rpc).toHaveBeenCalledWith("review_business", {
       p_business_id: businessId, p_version: 1, p_status: "rejected", p_rejection_reason: REJECTION_NOTE,
     });
+    expect(methods("sendMessage")).toHaveLength(0);
+    expect(await deliverTelegramOutbox({ kind: "registration-rejected", entity_id: businessId, version: 1 })).toBe("sent");
     const [notification] = methods("sendMessage");
     expect(methods("sendMessage")).toHaveLength(1);
     expect(notification.chat_id).toBe("1876543");
@@ -156,8 +159,10 @@ describe("Telegram moderation", () => {
   });
 
   it("only offers rejection when a registration has no owner and retires its obsolete approve button", async () => {
-    from.mockReturnValue(databaseRow({ id: businessId, name: "فروشگاه بدون مالک", business_reviews: null }));
-    expect(await notifyAdminOfBusiness(businessId)).toBe(true);
+    const listing = { id: businessId, name: "فروشگاه بدون مالک", business_reviews: null };
+    const query = { ...databaseRow(listing), order: () => query, range: async () => ({ data: [listing], error: null }) };
+    from.mockReturnValue(query);
+    await handleTelegramUpdate(config, message("/pending"));
     const [card] = methods("sendMessage");
     expect(card.reply_markup.inline_keyboard[0].map((item: { callback_data: string }) => item.callback_data))
       .toEqual([`review:r:${businessId}:1`]);
@@ -185,7 +190,7 @@ describe("Telegram edit review", () => {
       ...pendingEdit, draft_business: { ...pendingEdit.draft_business, image_url: `/api/business-image/${imagePath}` },
     }));
     createSignedUrl.mockResolvedValue({ data: { signedUrl: "https://example.com/temporary-image" }, error: null });
-    expect(await notifyAdminOfBusinessEdit(businessId)).toBe(true);
+    expect(await deliverTelegramOutbox({ kind: "edit-pending", entity_id: businessId, version: 7 })).toBe("sent");
     expect(from).toHaveBeenCalledWith("business_edit_reviews");
     expect(createSignedUrl).toHaveBeenCalledWith(imagePath, 600);
     const [card] = methods("sendMessage");
@@ -216,7 +221,7 @@ describe("Telegram edit review", () => {
       if (table === "subcategories") return databaseRow(null);
       return databaseRow(edit);
     });
-    expect(await notifyAdminOfBusinessEdit(businessId)).toBe(true);
+    expect(await deliverTelegramOutbox({ kind: "edit-pending", entity_id: businessId, version: 7 })).toBe("sent");
     const [card] = methods("sendMessage");
     for (const detail of [
       "دسته: فروشگاه آنلاین", `زیرگروه: ${subcategoryId}`, "ساعت کار: ۹ تا ۱۸", "ایتا: @fresh",
@@ -236,11 +241,12 @@ describe("Telegram edit review", () => {
     expect(navigation.reply_markup.inline_keyboard[0][0].callback_data).toBe("menu:pending:1");
   });
 
-  it("routes authorized edit approvals and rejects to the edit RPC and only contacts the owner once", async () => {
+  it("routes edit approvals and rejects to the edit RPC with delivery through the outbox", async () => {
     rpc.mockResolvedValueOnce({ data: "approved", error: null })
       .mockResolvedValueOnce({ data: "rejected", error: null }).mockResolvedValueOnce({ data: "already_rejected", error: null });
-    from.mockImplementation((table: string) => databaseRow(table === "business_reviews" ? { owner_id: ownerId } :
-      table === "telegram_account_links" ? { chat_id: 1876543 } : { name: "کسب‌وکار" }));
+    from.mockImplementation((table: string) => databaseRow(table === "telegram_account_links" ? { chat_id: 1876543 } : {
+      owner_id: ownerId, businesses: { name: "کسب‌وکار" }, rejection_reason: EDIT_REJECTION_NOTE,
+    }));
     await handleTelegramUpdate(config, button(`edit:a:${businessId}:7`, 20));
     expect(rpc).not.toHaveBeenCalled();
     await handleTelegramUpdate(config, button(`edit:a:${businessId}:7`, administrator, "private",
@@ -254,6 +260,8 @@ describe("Telegram edit review", () => {
     expect(rpc).toHaveBeenNthCalledWith(2, "review_business_edit", {
       p_business_id: businessId, p_version: 8, p_status: "rejected", p_rejection_reason: EDIT_REJECTION_NOTE,
     });
+    expect(methods("sendMessage")).toHaveLength(0);
+    expect(await deliverTelegramOutbox({ kind: "edit-rejected", entity_id: businessId, version: 8 })).toBe("sent");
     const [notice] = methods("sendMessage");
     expect(methods("sendMessage")).toHaveLength(1);
     expect(notice.chat_id).toBe("1876543");
@@ -269,6 +277,85 @@ describe("Telegram edit review", () => {
   });
 });
 
+describe("Telegram commercial review and outbox", () => {
+  const requestId = "56565656-5656-4565-8656-565656565656";
+  const pin = {
+    id: requestId, business_id: businessId, owner_id: ownerId, business_name: "فروشگاه آزمایشی",
+    amount_toman: 350000, transaction_reference: "TEST12345678", recipient_card: "1111222233334444",
+    recipient_name: "گیرندهٔ آزمایشی", active_until: new Date(Date.now() + 30 * 86400_000).toISOString(),
+  };
+
+  it("shows pin proof only in a protected admin card and activates only through the service decision", async () => {
+    from.mockImplementation((table: string) => databaseRow(table === "telegram_account_links" ? { chat_id: 1854400 } : pin));
+    rpc.mockResolvedValue({ data: "approved", error: null });
+    expect(await deliverTelegramOutbox({ kind: "pin-pending", entity_id: requestId, version: 2 })).toBe("skip");
+    expect(await deliverTelegramOutbox({ kind: "pin-pending", entity_id: requestId, version: 1 })).toBe("sent");
+    const [card] = methods("sendMessage");
+    expect(card.chat_id).toBe(config.adminId);
+    expect(card.protect_content).toBe(true);
+    expect(card.text).toContain(pin.transaction_reference);
+    expect(card.text).toContain("گردش واقعی کارت مقصد");
+    expect(card.text).not.toContain(pin.recipient_card);
+    expect(card.reply_markup.inline_keyboard[0][0].callback_data).toBe(`pin:a:${requestId}`);
+    await handleTelegramUpdate(config, button(`pin:a:${requestId}`, 20));
+    await handleTelegramUpdate(config, button(`pin:r:${requestId}`, administrator, "group"));
+    expect(rpc).not.toHaveBeenCalled();
+    await handleTelegramUpdate(config, button(`pin:a:${requestId}`));
+    expect(rpc).toHaveBeenCalledWith("review_business_pin", {
+      p_order_id: requestId, p_status: "approved", p_rejection_reason: null,
+    });
+    expect(methods("editMessageText")[0].text).not.toContain(pin.transaction_reference);
+    expect(methods("sendMessage")).toHaveLength(1);
+    expect(await deliverTelegramOutbox({ kind: "pin-approved", entity_id: requestId, version: 1 })).toBe("sent");
+    const [, notice] = methods("sendMessage");
+    expect(notice.chat_id).toBe("1854400");
+    expect(notice.text).toContain("پین تا");
+    expect(notice.text).not.toContain(pin.transaction_reference);
+  });
+
+  it("queues consultation contacts in private and strips phone and notes from the result notices", async () => {
+    const consultation = {
+      id: requestId, owner_id: ownerId, business_name: "فروشگاه آزمایشی", contact_name: "آزمایشگر",
+      contact_phone: reviewPhone, package_name: "پکیج آزمایشی", notes: "یادداشت خصوصی",
+    };
+    const range = vi.fn().mockResolvedValue({ data: [consultation], error: null });
+    const query = { ...databaseRow(consultation), order: () => query, range };
+    from.mockImplementation((table: string) => table === "telegram_account_links" ? databaseRow({ chat_id: 1854400 }) : query);
+    await handleTelegramUpdate(config, message("/go2viral", 20));
+    expect(from).not.toHaveBeenCalled();
+    await handleTelegramUpdate(config, message("/go2viral"));
+    expect(range).toHaveBeenCalledWith(0, 3);
+    const [card] = methods("sendMessage");
+    expect(card.chat_id).toBe(config.adminId);
+    expect(card.text).toContain(reviewPhone);
+    expect(card.protect_content).toBe(true);
+    expect(card.reply_markup.inline_keyboard[0][0].callback_data).toBe(`viral:a:${requestId}`);
+    rpc.mockResolvedValue({ data: true, error: null });
+    await handleTelegramUpdate(config, button(`viral:a:${requestId}`));
+    expect(rpc).toHaveBeenCalledWith("resolve_go2viral_consultation", { p_request_id: requestId, p_status: "contacted" });
+    expect(methods("editMessageText")[0].text).not.toContain(reviewPhone);
+    expect(await deliverTelegramOutbox({ kind: "go2viral-contacted", entity_id: requestId, version: 1 })).toBe("sent");
+    const notice = methods("sendMessage").at(-1);
+    expect(notice.chat_id).toBe("1854400");
+    expect(notice.text).not.toMatch(/09120000000|یادداشت خصوصی/);
+  });
+
+  it("sends approval links and honors missing, blocked and temporarily unavailable Telegram contacts", async () => {
+    const approved = { name: "فروشگاه نمونه", business_reviews: { owner_id: ownerId, version: 3 } };
+    from.mockImplementation((table: string) => databaseRow(table === "telegram_account_links" ? null : approved));
+    const event = { kind: "registration-approved", entity_id: businessId, version: 3 };
+    expect(await deliverTelegramOutbox(event)).toBe("skip");
+    expect(methods("sendMessage")).toHaveLength(0);
+    from.mockImplementation((table: string) => databaseRow(table === "telegram_account_links" ? { chat_id: 1854400 } : approved));
+    outbound.mockResolvedValueOnce(Response.json({ ok: false }, { status: 403 }));
+    expect(await deliverTelegramOutbox(event)).toBe("skip");
+    outbound.mockRejectedValueOnce(new Error("temporary"));
+    expect(await deliverTelegramOutbox(event)).toBe("retry");
+    expect(await deliverTelegramOutbox(event)).toBe("sent");
+    expect(methods("sendMessage").at(-1).text).toContain(`/business/${businessId}`);
+  });
+});
+
 describe("Telegram management keyboard", () => {
   it("opens only for the configured admin in a private chat", async () => {
     await handleTelegramUpdate(config, message("/start"));
@@ -278,7 +365,7 @@ describe("Telegram management keyboard", () => {
     expect(methods("sendMessage")).toHaveLength(2);
     expect(adminReply.protect_content).toBe(true);
     expect(adminReply.reply_markup.keyboard.flat().map((key: { text: string }) => key.text))
-      .toEqual(["در انتظار بررسی", "ویرایش‌های در انتظار بررسی", "منتشرشده‌ها", "ردشده‌ها", "کسب‌وکارهای حذف‌شده", "حساب‌ها", "حساب‌های حذف‌شده", "آمار", "منوی مدیریت"]);
+      .toEqual(["در انتظار بررسی", "ویرایش‌های در انتظار بررسی", "گو تو وایرال", "درخواست‌های پین", "منتشرشده‌ها", "ردشده‌ها", "کسب‌وکارهای حذف‌شده", "حساب‌ها", "حساب‌های حذف‌شده", "آمار", "منوی مدیریت"]);
     expect(memberReply.reply_markup).toBeUndefined();
     expect(from).not.toHaveBeenCalled();
   });
@@ -331,6 +418,9 @@ describe("Telegram management keyboard", () => {
     expect(rpc).toHaveBeenCalledWith("manage_business_review", {
       p_business_id: businessId, p_version: 5, p_action: "requeue", p_rejection_reason: null,
     });
+    expect(methods("sendMessage")).toHaveLength(0);
+    expect(await deliverTelegramOutbox({ kind: "registration-pending", entity_id: businessId, version: 5 })).toBe("skip");
+    expect(await deliverTelegramOutbox({ kind: "registration-pending", entity_id: businessId, version: 6 })).toBe("sent");
     expect(methods("sendMessage")[0].reply_markup.inline_keyboard[0][0].callback_data)
       .toBe(`review:a:${businessId}:6`);
   });

@@ -184,6 +184,10 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                 </div>}
                 <div className="member-profile-share"><BusinessProfileShare url={businessProfileUrl(business.id)} label="لینک برای بیو" /></div>
               </>}
+              <div className="member-profile-actions member-promotions">
+                <Link href={"/account/advertising?business=" + business.id} className="member-secondary">تبلیغات کسب و کار شما</Link>
+                {business.status === "approved" && <Link href={"/account/pin?business=" + business.id} className="member-secondary">پین یک‌ماهه در جست‌وجو</Link>}
+              </div>
               <details className="member-destructive">
                 <summary>حذف کسب‌وکار</summary>
                 <p>«{business.name}» و صفحهٔ عمومی و درخواست بررسی‌اش برای همیشه حذف می‌شن.</p>

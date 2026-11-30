@@ -6,6 +6,8 @@ import { PAYMENT_OPTIONS, SHIPPING_OPTIONS } from "./registration";
 import { mergeSocialLinks, SOCIAL_NETWORKS } from "./social";
 import { createSupabaseServiceClient } from "./supabase-service";
 import { ADMIN_LISTINGS_PAGE_SIZE, adminSection, closeAdminButtons, confirmPause, manageAccountLogin, readAdminCallback, showAdminView, type PendingAdminSection } from "./telegram-admin";
+import { deliverCommercialOutbox, handleCommercialDecision, readCommercialCallback } from "./telegram-commercial";
+import { sendLinkedTelegramNotice, type TelegramDelivery, type TelegramOutboxEvent } from "./telegram-delivery";
 import { handleTelegramSignInMessage } from "./telegram-sign-in.server";
 import { type TelegramConfig, telegramCall, telegramConfig, telegramMessage } from "./telegram";
 import type { OnlineShopDetails } from "./types";
@@ -23,7 +25,7 @@ export const EDIT_REJECTION_NOTE =
   "پشتیبانی نتوانست تغییرات کسب‌وکارت را تأیید کند. صفحهٔ فعلی‌ات در بیرون همچنان نمایش داده می‌شود. از «حساب من» اطلاعات را اصلاح و دوباره ارسال کن.";
 const PAUSE_NOTE = "نمایش عمومی کسب‌وکارت متوقف شد. اطلاعات را در «حساب من» بررسی و درخواست را دوباره بفرست.";
 
-type ReviewDetails = { owner_id: string | null; version: number; verification_phone: string | null };
+type ReviewDetails = { owner_id: string | null; version: number; verification_phone: string | null; rejection_reason?: string | null };
 type OnlineShop = { website_url: string | null; specialty_category: string | null; shipping_area: string | null };
 type EditedShop = OnlineShop & Partial<Pick<OnlineShopDetails, "sales_type" | "shipping_methods" | "payment_methods">>;
 const SALES_TYPES = { retail: "خرده‌فروشی", wholesale: "عمده‌فروشی", both: "عمده و خرده‌فروشی" };
@@ -220,29 +222,60 @@ async function sendEditCard(supabase: Service, config: TelegramConfig, edit: Pen
   });
 }
 
-export async function notifyAdminOfBusiness(businessId: string) {
-  try {
-    const config = telegramConfig();
-    const supabase = createSupabaseServiceClient();
-    if (!config || !supabase) return false;
-    const { data, error } = await supabase.from("businesses").select(BUSINESS_FIELDS)
-      .eq("id", businessId).eq("status", "pending").maybeSingle();
-    return !error && data ? await sendReviewCard(config, data as PendingBusiness) : false;
-  } catch {
-    return false;
+type ListingReviewStatus = "pending" | "approved" | "rejected";
+
+function ownerReviewText(queue: "registration" | "edit", status: "approved" | "rejected", id: string, name: string | null, reason?: string | null) {
+  const listing = field(name) || "کسب‌وکار";
+  if (status === "approved") {
+    const outcome = queue === "edit" ? `ویرایش «${listing}» تأیید و منتشر شد.` : `«${listing}» تأیید شد و صفحه‌اش در بیرون منتشر شد.`;
+    return `${outcome}\n${businessProfileUrl(id)}`;
   }
+  const note = field(reason, 600) || (queue === "edit" ? EDIT_REJECTION_NOTE : REJECTION_NOTE);
+  return `درخواست «${listing}» نیاز به بررسی دارد.\n\n${note}`;
 }
 
-export async function notifyAdminOfBusinessEdit(businessId: string) {
+async function deliverRegistrationOutbox(
+  supabase: Service, config: TelegramConfig, event: TelegramOutboxEvent, status: ListingReviewStatus,
+): Promise<TelegramDelivery> {
+  const selection = status === "pending" ? BUSINESS_FIELDS : "name,business_reviews(owner_id,version,rejection_reason)";
+  const { data, error } = await supabase.from("businesses").select(selection).eq("id", event.entity_id).eq("status", status).maybeSingle();
+  if (error) return "retry";
+  if (!data) return "skip";
+  const business = data as unknown as PendingBusiness;
+  const review = Array.isArray(business.business_reviews) ? business.business_reviews[0] : business.business_reviews;
+  if (!review?.owner_id || review.version !== event.version) return "skip";
+  if (status === "pending") return await sendReviewCard(config, business) ? "sent" : "retry";
+  return sendLinkedTelegramNotice(supabase, config, review.owner_id,
+    ownerReviewText("registration", status, event.entity_id, business.name, review.rejection_reason));
+}
+
+async function deliverEditOutbox(
+  supabase: Service, config: TelegramConfig, event: TelegramOutboxEvent, status: ListingReviewStatus,
+): Promise<TelegramDelivery> {
+  const selection = status === "pending" ? EDIT_FIELDS : "owner_id,rejection_reason,businesses!inner(name)";
+  const { data, error } = await supabase.from("business_edit_reviews").select(selection)
+    .eq("business_id", event.entity_id).eq("status", status).eq("version", event.version).eq("businesses.status", "approved").maybeSingle();
+  if (error) return "retry";
+  if (!data) return "skip";
+  if (status === "pending") return await sendEditCard(supabase, config, data as unknown as PendingEdit) ? "sent" : "retry";
+  const outcome = data as unknown as { owner_id: string; rejection_reason: string | null; businesses: { name: string } };
+  return sendLinkedTelegramNotice(supabase, config, outcome.owner_id,
+    ownerReviewText("edit", status, event.entity_id, outcome.businesses.name, outcome.rejection_reason));
+}
+
+export async function deliverTelegramOutbox(event: TelegramOutboxEvent): Promise<TelegramDelivery> {
   try {
     const config = telegramConfig();
     const supabase = createSupabaseServiceClient();
-    if (!config || !supabase) return false;
-    const { data, error } = await supabase.from("business_edit_reviews").select(EDIT_FIELDS)
-      .eq("business_id", businessId).eq("status", "pending").eq("businesses.status", "approved").maybeSingle();
-    return !error && data ? await sendEditCard(supabase, config, data as unknown as PendingEdit) : false;
+    if (!config || !supabase) return "retry";
+    const listing = /^(registration|edit)-(pending|approved|rejected)$/.exec(event.kind);
+    if (!listing) return await deliverCommercialOutbox(supabase, config, event);
+    const status = listing[2] as ListingReviewStatus;
+    return await (listing[1] === "registration"
+      ? deliverRegistrationOutbox(supabase, config, event, status)
+      : deliverEditOutbox(supabase, config, event, status));
   } catch {
-    return false;
+    return "retry";
   }
 }
 
@@ -286,7 +319,7 @@ async function incomingMessage(supabase: Service, config: TelegramConfig, messag
       p_chat_id: String(chatId),
     });
     await telegramMessage(config, chatId, !error && data
-      ? "حساب بیرون به این گفت‌وگو وصل شد. اگر درخواست کسب‌وکارت نیاز به اصلاح داشته باشد، اینجا خبرت می‌کنیم."
+      ? "حساب بیرون به این گفت‌وگو وصل شد. نتیجهٔ بررسی درخواست‌ها را اینجا دریافت می‌کنی."
       : "این لینک معتبر نیست یا استفاده شده است. از «حساب من» در بیرون لینک تازه بگیر.");
     return;
   }
@@ -305,18 +338,6 @@ async function incomingMessage(supabase: Service, config: TelegramConfig, messag
   if (text === "/start" || text === "/help") {
     await telegramMessage(config, chatId, "برای دریافت نتیجهٔ درخواست کسب‌وکار، «وصل کردن تلگرام» را در حساب بیرون بزن. برای قطع اتصال، /stop را بفرست.");
   }
-}
-
-async function sendRejection(supabase: Service, config: TelegramConfig, businessId: string, note = REJECTION_NOTE) {
-  const { data: review } = await supabase.from("business_reviews").select("owner_id")
-    .eq("business_id", businessId).maybeSingle();
-  if (!review?.owner_id) return;
-  const { data: link } = await supabase.from("telegram_account_links").select("chat_id")
-    .eq("user_id", review.owner_id).maybeSingle();
-  if (!link?.chat_id) return;
-  const { data: business } = await supabase.from("businesses").select("name").eq("id", businessId).maybeSingle();
-  const name = field(business?.name);
-  await telegramMessage(config, String(link.chat_id), name ? `درخواست «${name}» نیاز به بررسی دارد.\n\n${note}` : note);
 }
 
 async function handleAdminCallback(
@@ -365,8 +386,6 @@ async function handleAdminCallback(
   await Promise.allSettled([
     answer(labels[data] || "وضعیت درخواست تغییر کرد."),
     closeAdminButtons(config, messageId),
-    data === "rejected" && pause ? sendRejection(supabase, config, action.businessId, PAUSE_NOTE) : undefined,
-    data === "pending" && !pause ? notifyAdminOfBusiness(action.businessId) : undefined,
   ]);
 }
 
@@ -388,6 +407,11 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
   const adminAction = readAdminCallback(data);
   if (adminAction) {
     await handleAdminCallback(supabase, config, adminAction, messageId, answer);
+    return;
+  }
+  const commercialAction = readCommercialCallback(data);
+  if (commercialAction) {
+    await handleCommercialDecision(supabase, config, commercialAction, messageId, answer);
     return;
   }
   const submitted = CALLBACK.exec(data);
@@ -439,7 +463,6 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
       reply_markup: { inline_keyboard: [] },
       link_preview_options: { is_disabled: true },
     }),
-    result === "rejected" ? sendRejection(supabase, config, businessId, rejectionNote) : undefined,
   ]);
 }
 

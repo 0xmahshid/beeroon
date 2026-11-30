@@ -3,7 +3,7 @@ import { seedBusinesses, seedCategories, seedSubcategories } from "./seed";
 import { seedCities, DEFAULT_CITY_SLUG } from "./cities";
 import { getNeighborhoodBySlug } from "./neighborhoods";
 import { matchBusinessSearch, prepareBusinessSearch, type SearchIntent } from "./search-intent";
-import { computeScore, sortBusinesses, type SortMode } from "./ranking";
+import { computeScore, promotePinnedBusinesses, sortBusinesses, type SortMode } from "./ranking";
 import { isOpenNow } from "./business-hours";
 import { INSTALLMENT_OPTIONS, matchesInstallments, type InstallmentFilter } from "./installments";
 import { computeProfileCompleteness, daysSince } from "./profile-completeness";
@@ -32,7 +32,7 @@ function buildMatchReason(
 
 function rankBusinesses(
   list: Business[],
-  params: { citySlug?: string; query?: string; sortMode?: SortMode },
+  params: { citySlug?: string; query?: string; sortMode?: SortMode; promotePins?: boolean },
   categories: Category[],
   subcategories: Subcategory[],
   neighborhood: Neighborhood | null,
@@ -84,9 +84,12 @@ function rankBusinesses(
   if (search && sortMode === "relevance") {
     sorted.sort((a, b) => b.tier - a.tier || (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
   }
-  return sorted.map(({ tier, updatedAt, distanceKm: distance, ...business }) => ({
+  const ordered = sorted.map(({ tier, updatedAt, distanceKm: distance, ...business }) => ({
     ...business, distanceKm: distance === undefined ? undefined : Number(distance.toFixed(1)),
   }));
+  return params.promotePins && params.citySlug && search && exact.length > 0
+    ? promotePinnedBusinesses(ordered, datedNow.getTime())
+    : ordered;
 }
 
 export async function getCities(): Promise<City[]> {
@@ -158,6 +161,7 @@ export async function getBusinesses(params: {
   neighborhoodSlug?: string;
   query?: string;
   sortMode?: SortMode;
+  promotePins?: boolean;
   filters?: BusinessFilters;
 }): Promise<Business[]> {
   const directory = await getDirectory();

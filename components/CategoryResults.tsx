@@ -2,6 +2,7 @@ import Link from "next/link";
 import CategoryIcon from "@/components/CategoryIcon";
 import BusinessCard from "@/components/BusinessCard";
 import { DirectoryEmpty, DirectoryPagination, directoryPage, locationParams } from "@/components/DirectoryControls";
+import { promotePinnedBusinesses } from "@/lib/ranking";
 import type { Business, Category, City, Neighborhood, Subcategory } from "@/lib/types";
 
 type Props = {
@@ -40,7 +41,7 @@ export default function CategoryResults({ category, selected, subcategories, bus
   const categoryPath = "/category/" + category.slug;
   const path = categoryPath + (selected ? "/" + selected.slug : "");
   const origin = path + "?" + place;
-  const paginated = directoryPage(filtered, query.page);
+  const paginated = directoryPage(promotePinnedBusinesses(filtered), query.page);
   const filterParams = new URLSearchParams(place);
   if (types.length) filterParams.set("type", types.join(","));
   if (prices.length) filterParams.set("price", prices.join(","));

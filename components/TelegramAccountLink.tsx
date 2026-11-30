@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 const endpoint = "/api/account/telegram-link";
 
-export default function TelegramAccountLink() {
+export default function TelegramAccountLink({ context = "account" }: { context?: "account" | "pin" }) {
   const [linked, setLinked] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState("");
@@ -64,8 +64,9 @@ export default function TelegramAccountLink() {
     <section className="rounded-3xl border border-current/10 p-5" aria-labelledby="telegram-link-title">
       <h2 id="telegram-link-title" className="text-lg font-black">اعلان در تلگرام</h2>
       <p className="mt-2 text-sm leading-7">
-        {linked ? "تلگرام وصل است. اگر درخواستت نیاز به اصلاح داشته باشد، ربات بیرون هم خبرت می‌کند." :
-          "اگه خواستی، راهنمای اصلاح درخواستت رو در تلگرام هم بگیر."}
+        {context === "pin"
+          ? (linked ? "تلگرام وصله. ربات بیرون نتیجهٔ بررسی واریز رو هم برات می‌فرسته." : "اگه خواستی، نتیجهٔ بررسی واریز رو در تلگرام هم بگیر.")
+          : (linked ? "تلگرام وصله. وقتی کسب‌وکارت تأیید و منتشر بشه یا نیاز به اصلاح داشته باشه، ربات بیرون خبر می‌ده." : "اگه خواستی، خبر تأیید و انتشار یا پیام اصلاح رو در تلگرام هم بگیر.")}
       </p>
       {url ? (
         <>

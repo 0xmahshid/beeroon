@@ -46,7 +46,7 @@ export default function BusinessCard({ b, categoryName, searchId, query, city, n
   const openTone = openStatus.kind === "open_24" || openStatus.kind === "open_until" ? "open" : "closed";
 
   return (
-    <article className={"directory-card" + (imageUrl ? " with-photo" : "")}>
+    <article className={"directory-card" + (imageUrl ? " with-photo" : "")} data-promoted={b.promoted || undefined}>
       {imageUrl && (
         <Link href={profileHref} className="directory-card-photo" aria-hidden="true" tabIndex={-1}>
           <img src={imageUrl} alt="" loading="lazy" decoding="async" />
@@ -61,6 +61,7 @@ export default function BusinessCard({ b, categoryName, searchId, query, city, n
           </div>
         </div>
         <div className="directory-card-badges">
+          {b.promoted && <span className="is-sponsored">تبلیغ</span>}
           <span>{b.business_type === "online_shop" ? "فروش آنلاین" : "مراجعهٔ حضوری"}</span>
           {b.is_verified && <span className="is-open">✓ تأییدشده</span>}
           {openStatus.kind !== "no_hours" && <span className={"is-" + openTone}>{formatOpenStatus(openStatus)}</span>}

@@ -24,7 +24,7 @@ export function verifyTelegramSecret(provided: string | null, secret: string) {
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
-export async function telegramCall(config: TelegramConfig, method: string, fields: Record<string, unknown>) {
+export async function telegramCallResult(config: TelegramConfig, method: string, fields: Record<string, unknown>) {
   try {
     const response = await fetch(`https://api.telegram.org/bot${config.token}/${method}`, {
       method: "POST",
@@ -33,11 +33,15 @@ export async function telegramCall(config: TelegramConfig, method: string, field
       cache: "no-store",
       signal: AbortSignal.timeout(6000),
     });
-    const reply = await response.json();
-    return response.ok && reply?.ok === true;
+    const reply = await response.json().catch(() => null);
+    return { ok: response.ok && reply?.ok === true, status: response.status };
   } catch {
-    return false;
+    return { ok: false, status: null };
   }
+}
+
+export async function telegramCall(config: TelegramConfig, method: string, fields: Record<string, unknown>) {
+  return (await telegramCallResult(config, method, fields)).ok;
 }
 
 export function telegramMessage(config: TelegramConfig, id: number | string, text: string, options: Record<string, unknown> = {}) {

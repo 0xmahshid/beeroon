@@ -1,3 +1,5 @@
+import type { Business } from "./types";
+
 export const RANKING_WEIGHTS = {
   relevance: 0.4,
   distance: 0.25,
@@ -61,4 +63,16 @@ export function sortBusinesses<T extends { score?: number; distanceKm?: number; 
     return copy.sort((a, b) => +new Date(b.updatedAt || 0) - +new Date(a.updatedAt || 0));
   }
   return copy.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+}
+
+export function promotePinnedBusinesses(list: readonly Business[], now = Date.now()): Business[] {
+  const promoted: Business[] = [];
+  const organic: Business[] = [];
+  for (const listing of list) {
+    const active = listing.status === "approved" && typeof listing.pinned_until === "string" && Date.parse(listing.pinned_until) > now;
+    if (active) promoted.push({ ...listing, promoted: true });
+    else organic.push(listing.promoted ? { ...listing, promoted: false } : listing);
+  }
+  // Both groups keep the caller's sorted order and its tie breaks.
+  return [...promoted, ...organic];
 }
