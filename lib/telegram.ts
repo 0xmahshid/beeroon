@@ -24,14 +24,15 @@ export function verifyTelegramSecret(provided: string | null, secret: string) {
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
-export async function telegramCallResult(config: TelegramConfig, method: string, fields: Record<string, unknown>) {
+export async function telegramCallResult(config: TelegramConfig, method: string, fields: Record<string, unknown> | FormData) {
+  const multipart = fields instanceof FormData;
   try {
     const response = await fetch(`https://api.telegram.org/bot${config.token}/${method}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(fields),
+      headers: multipart ? undefined : { "Content-Type": "application/json" },
+      body: multipart ? fields : JSON.stringify(fields),
       cache: "no-store",
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(multipart ? 10000 : 6000),
     });
     const reply = await response.json().catch(() => null);
     return { ok: response.ok && reply?.ok === true, status: response.status };
@@ -40,7 +41,7 @@ export async function telegramCallResult(config: TelegramConfig, method: string,
   }
 }
 
-export async function telegramCall(config: TelegramConfig, method: string, fields: Record<string, unknown>) {
+export async function telegramCall(config: TelegramConfig, method: string, fields: Record<string, unknown> | FormData) {
   return (await telegramCallResult(config, method, fields)).ok;
 }
 

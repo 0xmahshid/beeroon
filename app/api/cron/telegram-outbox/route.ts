@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { drainTelegramOutbox } from "@/lib/telegram-outbox.server";
+import { drainBusinessPinReceiptCleanup } from "@/lib/business-pins.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,10 @@ export async function GET(request: Request) {
   if (!secret || given.length !== expected.length || !timingSafeEqual(given, expected)) {
     return new Response(null, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
-  const ok = await drainTelegramOutbox(4).catch(() => false);
+  const [delivery, cleanup] = await Promise.all([
+    drainTelegramOutbox(2).catch(() => false),
+    drainBusinessPinReceiptCleanup().catch(() => false),
+  ]);
+  const ok = delivery && cleanup;
   return new Response(null, { status: ok ? 204 : 503, headers: { "Cache-Control": "no-store" } });
 }

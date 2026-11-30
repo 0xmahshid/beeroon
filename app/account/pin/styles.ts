@@ -33,8 +33,11 @@ export const pinStyles = `
 .pin-page .pin-copy { align-self: center; min-height: 2.75rem; padding-inline: .62rem; font-size: .84rem; }
 .pin-copy-status { flex-basis: 100%; font-size: .8rem; }
 .pin-copy-status[data-hidden="true"] { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pin-reference-label { font-weight: 800; }
-.pin-reference { width: 100%; min-height: 3rem; border: 1px solid var(--b-line, #ded9cb); border-radius: .75rem; padding: .7rem .8rem; background: var(--b-paper, #fffbf4); text-align: left; }
+.pin-receipt-label { font-weight: 800; }
+.pin-receipt { width: 100%; min-width: 0; min-height: 3rem; border: 1px solid var(--b-line, #ded9cb); border-radius: .75rem; padding: .32rem; background: var(--b-paper, #fffbf4); text-overflow: ellipsis; }
+.pin-receipt::file-selector-button { margin-inline-end: .38rem; min-height: 2.75rem; padding-inline: .55rem; border: 1px solid var(--b-line, #ded9cb); border-radius: .55rem; background: #fff; color: var(--b-ink, #183754); font: inherit; cursor: pointer; }
+.pin-file-error { color: #682e12; font-size: .9rem; }
+.pin-file-error:empty { display: none; }
 .pin-history summary { cursor: pointer; min-height: 2.75rem; align-content: center; font-weight: 800; }
 .pin-history ul { margin: .25rem 0 0; padding: 0; list-style: none; }
 .pin-history li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; padding-block: .65rem; border-top: 1px solid var(--b-line, #ded9cb); }

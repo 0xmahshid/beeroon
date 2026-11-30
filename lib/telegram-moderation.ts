@@ -65,7 +65,7 @@ type PendingEdit = {
 
 type TelegramActor = { id?: number; is_bot?: boolean };
 type TelegramChat = { id?: number; type?: string };
-type TelegramMessage = { message_id?: number; chat?: TelegramChat; from?: TelegramActor; text?: string };
+type TelegramMessage = { message_id?: number; chat?: TelegramChat; from?: TelegramActor; text?: string; photo?: unknown[]; document?: object };
 type TelegramCallback = { id?: string; from?: TelegramActor; message?: TelegramMessage; data?: string };
 type TelegramUpdate = { message?: TelegramMessage; callback_query?: TelegramCallback };
 
@@ -411,7 +411,7 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
   }
   const commercialAction = readCommercialCallback(data);
   if (commercialAction) {
-    await handleCommercialDecision(supabase, config, commercialAction, messageId, answer);
+    await handleCommercialDecision(supabase, config, commercialAction, messageId, answer, Boolean(message.photo?.length || message.document));
     return;
   }
   const submitted = CALLBACK.exec(data);

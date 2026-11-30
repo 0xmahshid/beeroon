@@ -1,11 +1,18 @@
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { normalizeBusinessPinCard, normalizeBusinessPinReference, type BusinessPinOrder } from "@/lib/business-pins";
+import {
+  BUSINESS_PIN_RECEIPT_BUCKET,
+  BUSINESS_PIN_RECEIPT_MAX_BYTES,
+  normalizeBusinessPinCard,
+  type BusinessPinOrder,
+  type BusinessPinReceiptMime,
+} from "@/lib/business-pins";
 import { isValidUuid } from "@/lib/rate-limit";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
 import type { Business } from "@/lib/types";
 
 type BusinessPinErrorCode = "invalid-input" | "not-authenticated" | "pin-unavailable" | "pin-active"
-  | "pin-capacity" | "pin-expired" | "pin-closed" | "reference-in-use" | "unavailable";
+  | "pin-capacity" | "pin-expired" | "pin-closed" | "receipt-in-use" | "receipt-attempt-limit" | "invalid-receipt" | "unavailable";
 
 export class BusinessPinError extends Error {
   constructor(readonly code: BusinessPinErrorCode) {
@@ -19,7 +26,7 @@ type PinBusiness = Pick<Business, "id" | "name" | "status" | "business_type" | "
 };
 
 const orderColumns = "id,business_id,owner_id,business_name,amount_toman,recipient_card,recipient_name,status,"
-  + "transaction_reference,created_at,payable_until,submitted_at,reviewed_at,active_from,active_until,rejection_reason";
+  + "transaction_reference,has_receipt,created_at,payable_until,submitted_at,reviewed_at,active_from,active_until,rejection_reason";
 
 export async function getOwnedBusinessPins(supabase: SupabaseClient, ownerId: string, businessId: string) {
   if (!isValidUuid(businessId) || !isValidUuid(ownerId)) return null;
@@ -50,7 +57,9 @@ function pinError(error: { message?: string; code?: string } | null): never {
     case "pin-capacity":
     case "pin-expired":
     case "pin-closed":
-    case "reference-in-use":
+    case "receipt-in-use":
+    case "receipt-attempt-limit":
+    case "invalid-receipt":
     case "not-authenticated":
       throw new BusinessPinError(error.message);
   }
@@ -77,17 +86,52 @@ export async function createOwnedBusinessPin(
   return data;
 }
 
-export async function submitOwnedBusinessPinReference(
-  session: SupabaseClient, orderId: string, reference: string,
+export async function submitOwnedBusinessPinReceipt(
+  session: SupabaseClient, orderId: string, receipt: { bytes: Buffer; mimeType: BusinessPinReceiptMime },
 ): Promise<{ order_id: string; is_new: boolean }> {
-  const canonical = normalizeBusinessPinReference(reference);
-  if (!isValidUuid(orderId) || !canonical) throw new BusinessPinError("invalid-input");
+  if (!isValidUuid(orderId)) throw new BusinessPinError("invalid-input");
+  if (!Buffer.isBuffer(receipt.bytes) || receipt.bytes.length < 1 || receipt.bytes.length > BUSINESS_PIN_RECEIPT_MAX_BYTES ||
+    !["image/jpeg", "image/png", "image/webp"].includes(receipt.mimeType)) throw new BusinessPinError("invalid-receipt");
   const { ownerId, service } = await pinContext(session);
-  const { data, error } = await service.rpc("submit_business_pin_reference", {
-    p_owner_id: ownerId,
-    p_order_id: orderId,
-    p_reference: canonical,
-  }).single<{ order_id: string; is_new: boolean }>();
+  const sha256 = createHash("sha256").update(receipt.bytes).digest("hex");
+  const args = { p_owner_id: ownerId, p_order_id: orderId, p_sha256: sha256 };
+  const { data: reservation, error: reserveError } = await service.rpc("reserve_business_pin_receipt", {
+    ...args,
+    p_mime: receipt.mimeType,
+    p_bytes: receipt.bytes.length,
+  }).single<{ receipt_path: string | null; is_new: boolean }>();
+  if (reserveError || !reservation) return pinError(reserveError);
+  if (!reservation.is_new) return { order_id: orderId, is_new: false };
+  if (!reservation.receipt_path) throw new BusinessPinError("unavailable");
+
+  // A retry can find the complete object already uploaded by the first
+  // request. The transaction verifies Storage metadata before accepting it.
+  const uploaded = await service.storage.from(BUSINESS_PIN_RECEIPT_BUCKET).upload(reservation.receipt_path, receipt.bytes, {
+    cacheControl: "0", contentType: receipt.mimeType, upsert: false,
+  }).catch(() => null);
+  const { data, error } = await service.rpc("submit_business_pin_receipt", args).single<{ order_id: string; is_new: boolean }>();
+  if ((!uploaded || uploaded.error) && error?.message === "invalid-receipt") throw new BusinessPinError("unavailable");
   if (error || !data) return pinError(error);
   return data;
+}
+
+export async function drainBusinessPinReceiptCleanup(): Promise<boolean> {
+  const service = createSupabaseServiceClient();
+  if (!service) return false;
+  try {
+    const { error: sweepError } = await service.rpc("queue_stale_business_pin_receipts", { p_limit: 25 });
+    if (sweepError) return false;
+    const cutoff = new Date().toISOString();
+    const { data, error } = await service.from("business_pin_receipt_cleanup").select("path")
+      .lte("not_before", cutoff).order("not_before").limit(25);
+    if (error) return false;
+    if (!data?.length) return true;
+    const paths = data.map(({ path }) => path as string);
+    const { error: removeError } = await service.storage.from(BUSINESS_PIN_RECEIPT_BUCKET).remove(paths);
+    if (removeError) return false;
+    const { error: queueError } = await service.rpc("complete_business_pin_receipt_cleanup", { p_paths: paths, p_cutoff: cutoff });
+    return queueError === null;
+  } catch {
+    return false;
+  }
 }

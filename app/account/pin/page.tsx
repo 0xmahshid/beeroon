@@ -1,30 +1,37 @@
 import { redirect } from "next/navigation";
 import TelegramAccountLink from "@/components/TelegramAccountLink";
 import { accountUrl } from "@/lib/account-routing";
-import type { BusinessPinOrder } from "@/lib/business-pins";
+import { BUSINESS_PIN_RECEIPT_MAX_BYTES, type BusinessPinOrder } from "@/lib/business-pins";
 import { getOwnedBusinessPins } from "@/lib/business-pins.server";
 import { isValidUuid } from "@/lib/rate-limit";
 import { createSupabaseServerClient, hasSupabaseConfiguration } from "@/lib/supabase-server";
 import { createPinOrder, submitPinPayment } from "./actions";
 import { pinRecipient, pinUrl } from "./checkout";
 import CopyValue from "./CopyValue";
+import ReceiptField from "./ReceiptField";
 import { pinStyles } from "./styles";
 
 export const metadata = { title: "پین کردن کسب‌وکار | بیرون", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 const amountFormat = new Intl.NumberFormat("fa-IR");
 const dateFormat = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
 
 const notices = {
   "invalid-input": "درخواست کامل نبود. لطفاً از همین صفحه دوباره امتحان کن.",
-  "invalid-reference": "شمارهٔ پیگیری رسید باید بین ۶ تا ۴۰ حرف یا رقم داشته باشه.",
+  "receipt-required": "عکس فیش واریز رو انتخاب کن و دوباره بفرست.",
+  "receipt-format": "برای فیش یک عکس JPG، PNG یا WebP انتخاب کن.",
+  "receipt-too-large": "عکس فیش باید حداکثر ۳ مگابایت باشه. عکس رو برش بده یا نسخهٔ کوچک‌تری انتخاب کن.",
+  "invalid-receipt": "این عکس باز نشد. یک عکس واضح و ثابت از فیش انتخاب کن و دوباره بفرست.",
+  "receipt-in-use": "این عکس قبلاً برای سفارشی ثبت شده. عکس فیش همون واریز این سفارش رو انتخاب کن.",
+  "receipt-rate-limited": "تعداد ارسال‌ها زیاد شد. یک دقیقه صبر کن و دوباره عکس فیش رو بفرست.",
+  "receipt-attempt-limit": "سقف ارسال عکس برای این سفارش پر شد. همون آخرین فایل رو دوباره امتحان کن یا همین واریز رو با پشتیبانی پیگیری کن.",
   "pin-unavailable": "این کسب‌وکار در حال حاضر آمادهٔ پین شدن نیست.",
   "pin-active": "تبلیغ این کسب‌وکار هنوز فعاله. زمان پایان رو پایین ببین.",
   "pin-capacity": "فعلاً امکان دریافت مبلغ تازه نیست. کمی دیگه دوباره امتحان کن.",
   "pin-expired": "مهلت پرداخت این سفارش تموم شد. اگر پرداخت کردی، با پشتیبانی پیگیری کن.",
-  "pin-closed": "این سفارش دیگه شمارهٔ پیگیری نمی‌پذیره. وضعیت تازه رو پایین ببین.",
-  "reference-in-use": "این شمارهٔ پیگیری قبلاً ثبت شده. شمارهٔ روی رسید همون واریز رو دوباره بررسی کن.",
+  "pin-closed": "این سفارش دیگه عکس فیش نمی‌پذیره. وضعیت تازه رو پایین ببین.",
   unavailable: "ارتباط برقرار نشد. کمی دیگه دوباره امتحان کن.",
 } as const;
 
@@ -63,7 +70,7 @@ function PaymentDetails({ order, businessId }: { order: BusinessPinOrder; busine
       <section className="pin-box" aria-labelledby="pin-transfer-title">
         <Badge state="awaiting_payment" />
         <h2 id="pin-transfer-title">۱. مبلغ دقیق رو کارت‌به‌کارت کن</h2>
-        <p>تا {readableDate(order.payable_until)} برای واریز و ثبت شمارهٔ پیگیری فرصت داری.</p>
+        <p>تا {readableDate(order.payable_until)} برای واریز و ارسال عکس فیش فرصت داری.</p>
         <dl className="pin-transfer">
           <div className="pin-data pin-data--copy">
             <dt>مبلغ دقیق</dt>
@@ -82,15 +89,14 @@ function PaymentDetails({ order, businessId }: { order: BusinessPinOrder; busine
         </dl>
         <p className="pin-note">اگر برنامهٔ بانکی مبلغ رو به ریال می‌گیره، {amountFormat.format(order.amount_toman * 10)} ریال وارد کن.</p>
       </section>
-      <section className="pin-box" aria-labelledby="pin-reference-title">
-        <h2 id="pin-reference-title">۲. شمارهٔ پیگیری رو بفرست</h2>
-        <p>بعد از کارت‌به‌کارت، شمارهٔ پیگیری روی رسید بانکی رو اینجا وارد کن.</p>
+      <section className="pin-box" aria-labelledby="pin-upload-title">
+        <h2 id="pin-upload-title">۲. عکس فیش رو بفرست</h2>
+        <p>بعد از کارت‌به‌کارت، عکس یا اسکرین‌شات فیش رو بفرست. مبلغ و تاریخ واریز توی تصویر خوانا باشن.</p>
         <form action={submitPinPayment.bind(null, businessId, order.id)}>
-          <label htmlFor="pin-reference" className="pin-reference-label">شمارهٔ پیگیری تراکنش</label>
-          <input id="pin-reference" className="pin-reference" name="reference" dir="ltr" autoComplete="off"
-            autoCorrect="off" spellCheck={false} required maxLength={100} />
+          <ReceiptField maxBytes={BUSINESS_PIN_RECEIPT_MAX_BYTES} />
           <button type="submit" className="pin-primary">ارسال برای بررسی</button>
         </form>
+        <p className="pin-note">عکس فیش با پشتیبانی برای بررسی خصوصی به اشتراک گذاشته می‌شه. قبل از ارسال، اطلاعات اضافی مثل موجودی و شمارهٔ کامل کارت خودت رو بپوشون.</p>
       </section>
     </div>
   );
@@ -102,17 +108,16 @@ function OrderResult({ order, state, businessId }: { order: BusinessPinOrder; st
       <h2 id="pin-result-title">وضعیت سفارش</h2>
       <Badge state={state} />
       {state === "pending_review" && <>
-        <p>شمارهٔ پیگیری ثبت شد. بعد از تأیید پشتیبانی، تبلیغ ۳۰ روزه شروع می‌شه.</p>
+        <p>{order.has_receipt ? "عکس فیش برای بررسی ثبت شد." : "اطلاعات واریز برای بررسی ثبت شد."} بعد از تأیید پشتیبانی، تبلیغ ۳۰ روزه شروع می‌شه.</p>
         <dl className="pin-transfer">
           <div className="pin-data"><dt>مبلغ سفارش</dt><dd>{amountFormat.format(order.amount_toman)} تومان</dd></div>
-          {order.transaction_reference && <div className="pin-data"><dt>شمارهٔ پیگیری ثبت‌شده</dt><dd><bdi dir="ltr">{order.transaction_reference}</bdi></dd></div>}
         </dl>
         <p><a className="pin-secondary" href={pinUrl(businessId)}>به‌روزرسانی وضعیت</a></p>
       </>}
       {state === "approved" && order.active_until && <p>کسب‌وکارت تا {readableDate(order.active_until)} بالای نتایج مرتبط نمایش داده می‌شه.</p>}
       {state === "ended" && order.active_until && <p>تبلیغ در {readableDate(order.active_until)} پایان یافت. اگه خواستی، می‌تونی دوباره سفارش بدی.</p>}
-      {state === "expired" && <p>مهلت ثبت شمارهٔ پیگیری تموم شده. اگر قبلاً واریز کردی، قبل از سفارش تازه با پشتیبانی پیگیری کن.</p>}
-      {state === "rejected" && <p>{order.rejection_reason || "پشتیبانی نتونست واریز رو تأیید کنه. شمارهٔ پیگیری و مبلغ روی رسید رو بررسی کن."}</p>}
+      {state === "expired" && <p>مهلت ارسال عکس فیش تموم شده. اگر قبلاً واریز کردی، قبل از سفارش تازه با پشتیبانی پیگیری کن.</p>}
+      {state === "rejected" && <p>{order.rejection_reason || "پشتیبانی نتونست واریز رو تأیید کنه. مبلغ و خوانایی عکس فیش رو بررسی کن."}</p>}
     </section>
   );
 }

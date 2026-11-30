@@ -1,14 +1,16 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deliverTelegramOutbox, EDIT_REJECTION_NOTE, handleTelegramUpdate, REJECTION_NOTE, telegramCodeDigest } from "../lib/telegram-moderation";
 import { readAdminCallback } from "../lib/telegram-admin";
 import { type TelegramConfig, verifyTelegramSecret } from "../lib/telegram";
 
-const { from, rpc, listUsers, getUserById, updateUserById, createSignedUrl } = vi.hoisted(() => ({
-  from: vi.fn(), rpc: vi.fn(), listUsers: vi.fn(), getUserById: vi.fn(), updateUserById: vi.fn(), createSignedUrl: vi.fn(),
+const { from, rpc, listUsers, getUserById, updateUserById, createSignedUrl, storageBucket, download } = vi.hoisted(() => ({
+  from: vi.fn(), rpc: vi.fn(), listUsers: vi.fn(), getUserById: vi.fn(), updateUserById: vi.fn(), createSignedUrl: vi.fn(), storageBucket: vi.fn(), download: vi.fn(),
 }));
 vi.mock("../lib/supabase-service", () => ({
   createSupabaseServiceClient: () => ({
-    from, rpc, auth: { admin: { listUsers, getUserById, updateUserById } }, storage: { from: () => ({ createSignedUrl }) },
+    from, rpc, auth: { admin: { listUsers, getUserById, updateUserById } },
+    storage: { from: (name: string) => { storageBucket(name); return { createSignedUrl, download }; } },
   }),
 }));
 
@@ -284,6 +286,21 @@ describe("Telegram commercial review and outbox", () => {
     amount_toman: 350000, transaction_reference: "TEST12345678", recipient_card: "1111222233334444",
     recipient_name: "گیرندهٔ آزمایشی", active_until: new Date(Date.now() + 30 * 86400_000).toISOString(),
   };
+  const image = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX+UAAAAASUVORK5CYII=", "base64"));
+  const receipt = {
+    ...pin,
+    transaction_reference: null,
+    receipt_mime: "image/png", receipt_sha256: createHash("sha256").update(image).digest("hex"), receipt_bytes: image.length,
+    receipt_path: `${ownerId}/${requestId}/7e56b451-055c-4c0c-ad62-9aa3cabca590.png`,
+  };
+  const pending = { kind: "pin-pending", entity_id: requestId, version: 1 };
+
+  function multipart(method: string) {
+    const options = outbound.mock.calls.find(([url]) => String(url).endsWith(`/${method}`))?.[1];
+    expect(options?.headers).toBeUndefined();
+    expect(options?.body).toBeInstanceOf(FormData);
+    return options.body as FormData;
+  }
 
   it("shows pin proof only in a protected admin card and activates only through the service decision", async () => {
     from.mockImplementation((table: string) => databaseRow(table === "telegram_account_links" ? { chat_id: 1854400 } : pin));
@@ -311,6 +328,86 @@ describe("Telegram commercial review and outbox", () => {
     expect(notice.chat_id).toBe("1854400");
     expect(notice.text).toContain("پین تا");
     expect(notice.text).not.toContain(pin.transaction_reference);
+  });
+
+  it("uploads verified receipt bytes as a protected native Telegram photo and edits the caption on a decision", async () => {
+    from.mockReturnValue(databaseRow(receipt));
+    download.mockResolvedValue({ data: new Blob([image], { type: "image/png" }), error: null });
+    expect(await deliverTelegramOutbox(pending)).toBe("sent");
+    expect(storageBucket).toHaveBeenCalledWith("business-pin-receipts");
+    expect(download).toHaveBeenCalledWith(receipt.receipt_path);
+    expect(createSignedUrl).not.toHaveBeenCalled();
+    const upload = multipart("sendPhoto");
+    const photo = upload.get("photo");
+    expect(photo).toBeInstanceOf(Blob);
+    expect((photo as Blob).type).toBe("image/png");
+    expect(new Uint8Array(await (photo as Blob).arrayBuffer())).toEqual(image);
+    expect(upload.get("chat_id")).toBe(config.adminId);
+    expect(upload.get("caption")).toContain(requestId);
+    expect(upload.get("caption")).toContain(new Intl.NumberFormat("fa-IR").format(pin.amount_toman));
+    expect(upload.get("caption")).not.toContain(receipt.receipt_path);
+    expect(upload.get("protect_content")).toBe("true");
+    expect(JSON.parse(String(upload.get("reply_markup"))).inline_keyboard[0].map((item: { callback_data: string }) => item.callback_data))
+      .toEqual([`pin:a:${requestId}`, `pin:r:${requestId}`]);
+
+    const callback = button(`pin:r:${requestId}`).callback_query;
+    rpc.mockResolvedValue({ data: "already_rejected", error: null });
+    await handleTelegramUpdate(config, { callback_query: { ...callback, message: { ...callback.message, photo: [{}] } } });
+    expect(methods("editMessageText")).toHaveLength(0);
+    const [closed] = methods("editMessageCaption");
+    expect(closed.caption).toBe("این واریز قبلاً رد شده.");
+    expect(closed.reply_markup.inline_keyboard).toEqual([]);
+  });
+
+  it("retries missing or mismatched storage and prevents cross-order or oversize delivery", async () => {
+    from.mockReturnValue(databaseRow({ ...receipt, receipt_bytes: 3 * 1024 * 1024 + 1 }));
+    expect(await deliverTelegramOutbox(pending)).toBe("retry");
+    from.mockReturnValue(databaseRow({ ...receipt, receipt_path: receipt.receipt_path.replace(requestId, businessId) }));
+    expect(await deliverTelegramOutbox(pending)).toBe("retry");
+    expect(download).not.toHaveBeenCalled();
+    from.mockReturnValue(databaseRow(receipt));
+    download.mockResolvedValueOnce({ data: null, error: { message: "unavailable" } });
+    expect(await deliverTelegramOutbox(pending)).toBe("retry");
+    const tampered = Uint8Array.from(image);
+    tampered[tampered.length - 1] ^= 1;
+    download.mockResolvedValueOnce({ data: new Blob([tampered], { type: "image/png" }), error: null });
+    expect(await deliverTelegramOutbox(pending)).toBe("retry");
+    expect(outbound).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a protected receipt document only when Telegram rejects the photo", async () => {
+    from.mockReturnValue(databaseRow(receipt));
+    download.mockResolvedValue({ data: new Blob([image], { type: "image/png" }), error: null });
+    outbound.mockResolvedValueOnce(Response.json({ ok: false }, { status: 400 }));
+    expect(await deliverTelegramOutbox(pending)).toBe("sent");
+    const original = multipart("sendPhoto");
+    const fallback = multipart("sendDocument");
+    expect(original.get("photo")).toBeInstanceOf(Blob);
+    expect(fallback.get("document")).toBeInstanceOf(Blob);
+    expect(fallback.get("protect_content")).toBe("true");
+    expect(fallback.get("reply_markup")).toBe(original.get("reply_markup"));
+    expect(methods("sendMessage")).toHaveLength(0);
+
+    const callback = button(`pin:a:${requestId}`).callback_query;
+    rpc.mockResolvedValue({ data: "approved", error: null });
+    await handleTelegramUpdate(config, { callback_query: { ...callback, message: { ...callback.message, document: {} } } });
+    expect(methods("editMessageCaption")[0].caption).toBe("واریز تأیید و پین فعال شد.");
+  });
+
+  it("reports failed receipt cards in the pin queue without exposing review buttons for them", async () => {
+    const legacy = { ...pin, id: businessId };
+    const page = [receipt, legacy];
+    const query = { ...databaseRow(null), order: () => query, range: async () => ({ data: page, error: null }) };
+    from.mockReturnValue(query);
+    download.mockResolvedValue({ data: null, error: { message: "unavailable" } });
+    await handleTelegramUpdate(config, message("/pins"));
+    const [available, summary] = methods("sendMessage");
+    expect(methods("sendMessage")).toHaveLength(2);
+    expect(available.reply_markup.inline_keyboard[0][0].callback_data).toBe(`pin:a:${businessId}`);
+    expect(summary.text).toContain("ارسال کارت ۱ درخواست پین انجام نشد");
+    expect(summary.text).toContain("این درخواست‌ها در صف بررسی می‌مانند");
+    expect(summary.reply_markup).toBeUndefined();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("queues consultation contacts in private and strips phone and notes from the result notices", async () => {

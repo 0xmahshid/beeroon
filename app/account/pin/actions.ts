@@ -3,9 +3,9 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { accountUrl } from "@/lib/account-routing";
-import { normalizeBusinessPinReference } from "@/lib/business-pins";
-import { BusinessPinError, createOwnedBusinessPin, submitOwnedBusinessPinReference } from "@/lib/business-pins.server";
-import { isValidUuid } from "@/lib/rate-limit";
+import { readPinReceipt } from "@/lib/business-pin-receipt.server";
+import { BusinessPinError, createOwnedBusinessPin, submitOwnedBusinessPinReceipt } from "@/lib/business-pins.server";
+import { checkRateLimit, isValidUuid } from "@/lib/rate-limit";
 import { createSupabaseServerClient, hasSupabaseConfiguration } from "@/lib/supabase-server";
 import { drainTelegramOutbox } from "@/lib/telegram-outbox.server";
 import { pinRecipient, pinUrl } from "./checkout";
@@ -33,13 +33,17 @@ export async function createPinOrder(businessId: string) {
 export async function submitPinPayment(businessId: string, orderId: string, form: FormData) {
   if (!isValidUuid(businessId)) redirect("/account#member-businesses");
   if (!isValidUuid(orderId)) redirect(pinUrl(businessId, "pin-closed"));
-  const reference = normalizeBusinessPinReference(form.get("reference"));
-  if (!reference) redirect(pinUrl(businessId, "invalid-reference"));
   if (!hasSupabaseConfiguration()) redirect(pinUrl(businessId, "unavailable"));
 
   const session = await createSupabaseServerClient();
+  const { data: { user } } = await session.auth.getUser();
+  if (!user) redirect(accountUrl("login", pinUrl(businessId)));
+  if (!checkRateLimit("pin-receipt-submit", user.id, 60_000, 10).ok) redirect(pinUrl(businessId, "receipt-rate-limited"));
+
+  const result = await readPinReceipt(form.get("receipt"));
+  if ("error" in result) redirect(pinUrl(businessId, result.error));
   try {
-    await submitOwnedBusinessPinReference(session, orderId, reference);
+    await submitOwnedBusinessPinReceipt(session, orderId, result.receipt);
   } catch (error) {
     redirectPinError(businessId, error);
   }

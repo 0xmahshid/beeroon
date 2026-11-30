@@ -1,6 +1,9 @@
 import { normalizePersian } from "./persian";
 
 export type BusinessPinStatus = "awaiting_payment" | "pending_review" | "approved" | "rejected" | "expired";
+export type BusinessPinReceiptMime = "image/jpeg" | "image/png" | "image/webp";
+export const BUSINESS_PIN_RECEIPT_BUCKET = "business-pin-receipts";
+export const BUSINESS_PIN_RECEIPT_MAX_BYTES = 3 * 1024 * 1024;
 
 export type BusinessPinOrder = {
   id: string;
@@ -12,6 +15,7 @@ export type BusinessPinOrder = {
   recipient_name: string | null;
   status: BusinessPinStatus;
   transaction_reference: string | null;
+  has_receipt: boolean;
   created_at: string;
   payable_until: string;
   submitted_at: string | null;
@@ -23,12 +27,6 @@ export type BusinessPinOrder = {
 
 function latinDigits(value: string) {
   return normalizePersian(value.replace(/[٠-٩]/gu, (digit) => String(digit.charCodeAt(0) - 0x0660)), { digits: "en" });
-}
-
-export function normalizeBusinessPinReference(value: unknown): string | null {
-  if (typeof value !== "string" || value.length > 100) return null;
-  const reference = latinDigits(value).replace(/[\s-]/g, "");
-  return /^[A-Za-z0-9]{6,40}$/.test(reference) ? reference.toUpperCase() : null;
 }
 
 export function normalizeBusinessPinCard(value: unknown): string | null {

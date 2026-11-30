@@ -2,6 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { drainBusinessPinReceiptCleanup } from "@/lib/business-pins.server";
 import { accountOrigin } from "@/lib/account-origin";
 import { accountReturnPath, accountUrl } from "@/lib/account-routing";
 import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supabase-server";
@@ -85,6 +87,7 @@ export async function removeMemberAccount(form: FormData) {
 
   const { error } = await service.auth.admin.deleteUser(user.id, true);
   if (error) redirect("/account?status=account-delete-failed#account-settings");
+  after(async () => { await drainBusinessPinReceiptCleanup(); });
   await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
   revalidatePath("/account");
   redirect("/account?status=account-deleted");

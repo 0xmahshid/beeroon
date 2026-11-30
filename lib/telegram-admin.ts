@@ -20,7 +20,7 @@ const labels = {
 type Section = keyof typeof labels;
 export type PendingAdminSection = "pending" | "pending-edits";
 type View = { section: Section; page: number };
-export type AdminPage = { count: number; more: boolean };
+export type AdminPage = { count: number; more: boolean; failed?: number };
 type Callback =
   | ({ type: "view" } & View)
   | { type: "ask-pause" | "pause" | "requeue"; businessId: string; version: number }
@@ -126,7 +126,9 @@ function finishPage(config: TelegramConfig, section: Section, page: number, resu
   if (page > 1) buttons.push({ text: "صفحهٔ قبل", callback_data: `menu:${section}:${page - 1}` });
   if (results.more && page < MAX_PAGE) buttons.push({ text: "صفحهٔ بعد", callback_data: `menu:${section}:${page + 1}` });
   const heading = `${labels[section]} · صفحهٔ ${numberFormat.format(page)}`;
-  const message = results.count ? heading : `${heading}\nموردی در این صفحه وجود ندارد.`;
+  const message = results.failed
+    ? `${heading}\nارسال کارت ${numberFormat.format(results.failed)} درخواست پین انجام نشد. این درخواست‌ها در صف بررسی می‌مانند.`
+    : results.count ? heading : `${heading}\nموردی در این صفحه وجود ندارد.`;
   const keyboard = buttons.length ? [buttons] : [];
   if (section === "pending" || section === "pending-edits") {
     const otherQueue = section === "pending" ? "pending-edits" : "pending";
