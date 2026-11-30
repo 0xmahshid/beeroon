@@ -55,7 +55,7 @@ export default function CategoryResults({ category, selected, subcategories, bus
         <div>
           <p className="directory-kicker"><span aria-hidden="true">●</span> {city.name}{neighborhood && "، " + neighborhood.name}</p>
           <h1>{selected?.name ?? category.name}</h1>
-          <p>جاها و کسب‌وکارهای این دسته در {city.name}</p>
+          <p>کسب‌وکارهای این دسته در {city.name}</p>
         </div>
         <div className="directory-category-mark"><CategoryIcon slug={category.slug} className="h-12 w-12" /></div>
       </section>
@@ -85,8 +85,8 @@ export default function CategoryResults({ category, selected, subcategories, bus
         </>
       ) : (
         <DirectoryEmpty
-          title={hasFilters ? "با این فیلترها چیزی پیدا نشد" : "اینجا هنوز کسب‌وکاری ثبت نشده"}
-          description={hasFilters ? "فیلترها رو پاک کن و دوباره ببین." : "می‌تونی دستهٔ دیگری رو ببینی یا کسب‌وکار خودت رو ثبت کنی."}
+          title={hasFilters ? "با این فیلترها چیزی پیدا نشد" : "هنوز کسب‌وکاری در این دسته ثبت نشده"}
+          description={hasFilters ? "فیلترها رو پاک کن و دوباره ببین." : "دسته‌های دیگه رو ببین یا کسب‌وکارت رو ثبت کن."}
         >
           {hasFilters && <Link href={origin} className="directory-button directory-primary">پاک کردن فیلترها</Link>}
           {neighborhood && <Link href={path + "?" + locationParams(city.slug)} className="directory-button">دیدن کل شهر</Link>}

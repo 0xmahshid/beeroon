@@ -97,7 +97,7 @@ export default function HomeDiscovery({ cities, city, neighborhood, categorySlug
         <div className="b-section-head">
           <h2 id="directory-heading">از دسته‌ها شروع کن</h2>
           <Link href={"/search?" + place} className="b-section-link">
-            همهٔ جاها <BeeroonIcon name="left" />
+            همهٔ کسب‌وکارها <BeeroonIcon name="left" />
           </Link>
         </div>
         <ul className="b-shortcuts">

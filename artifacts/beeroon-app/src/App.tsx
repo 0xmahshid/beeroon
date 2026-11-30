@@ -207,7 +207,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder="دنبال کجا می‌گردی؟ مثلا کافه دنج در سجاد"
-          aria-label="جست‌وجوی مکان"
+          aria-label="جست‌وجوی کسب‌وکار"
           data-testid="input-search-places"
         />
       </div>
@@ -352,7 +352,7 @@ function Home() {
           <div>
             <span className="eyebrow"><Sparkles size={15} /> انتخاب‌های واقعی برای بیرون رفتن</span>
             <h1 className="hero-title">قبل از اینکه<br />از خانه <em>بیرون</em> بزنی.</h1>
-            <p className="hero-copy">مکان‌های خوب مشهد را با اطلاعاتی که به درد همین امروز می‌خورد پیدا کن؛ مقایسه کن، مطمئن شو و مستقیم با خودشان در تماس باش.</p>
+            <p className="hero-copy">کسب‌وکارهای مشهد را پیدا کن، ساعت کاری و نشانی را ببین و مستقیم با آن‌ها تماس بگیر.</p>
             <SearchBox value={search} onChange={setSearch} />
             <span className="hero-note"><ShieldCheck size={15} /> اطلاعات مرتب و بررسی‌شده، بدون شلوغی تبلیغات</span>
           </div>
@@ -366,9 +366,9 @@ function Home() {
         <section aria-labelledby="explore-heading">
           <div className="section-heading">
             <div><h2 id="explore-heading">امروز دلت کجا می‌خواهد برود؟</h2><p>دسته را انتخاب کن، باقی‌اش را به بیرون بسپار.</p></div>
-            <span className="count" data-testid="text-results-count">{filteredPlaces.length} جای پیشنهادی</span>
+            <span className="count" data-testid="text-results-count">{filteredPlaces.length} نتیجه</span>
           </div>
-          <div className="category-strip" role="tablist" aria-label="دسته‌بندی مکان‌ها">
+          <div className="category-strip" role="tablist" aria-label="دسته‌بندی کسب‌وکارها">
             {categories.map(({ name, icon: Icon }) => <button key={name} className={`category-chip ${category === name ? 'active' : ''}`} onClick={() => { setCategory(name); setShowSaved(false); }} role="tab" aria-selected={category === name} data-testid={`button-category-${name}`}><span className="category-icon"><Icon size={15} /></span>{name}</button>)}
           </div>
           <div className="filter-row">
@@ -381,16 +381,16 @@ function Home() {
 
         <section id="results" aria-live="polite">
           <div className="section-heading" style={{ marginTop: 24 }}>
-            <div><h2>{showSaved ? 'جاهای ذخیره‌شده تو' : 'پیشنهادهای نزدیک تو'}</h2><p>{showSaved ? 'برای تصمیم بعدی‌ات نگه داشته‌ای.' : 'جاهایی که ارزش یک بار بیرون رفتن را دارند.'}</p></div>
+            <div><h2>{showSaved ? 'کسب‌وکارهای ذخیره‌شده' : 'پیشنهادهای نزدیک تو'}</h2></div>
             {!showSaved && <button className="view-button" onClick={() => setShowSaved(true)} data-testid="button-view-saved"><Bookmark size={14} style={{ verticalAlign: 'middle' }} /> ذخیره‌شده‌ها ({saved.length})</button>}
           </div>
           <div className="places-grid">
             {filteredPlaces.length ? filteredPlaces.map((place, index) => <PlaceCard key={place.id} place={place} saved={saved.includes(place.id)} onSave={() => toggleSaved(place.id)} onOpen={() => setLocation(`/place/${place.id}`)} index={index} />) : (
               <div className="empty-state" data-testid="status-empty-results">
                 <div className="empty-state-icon"><Search size={22} /></div>
-                <h3>{showSaved ? 'هنوز جایی را ذخیره نکرده‌ای' : 'این بار چیزی پیدا نشد'}</h3>
-                <p>{showSaved ? 'روی قلب هر مکان بزن تا بعدا سریع پیدایش کنی.' : 'محدوده یا دسته را عوض کن؛ احتمالا انتخاب بعدی همین نزدیکی است.'}</p>
-                <button className="reset-button" onClick={resetFilters} data-testid="button-reset-filters">نمایش همه مکان‌ها</button>
+                <h3>{showSaved ? 'هنوز کسب‌وکاری را ذخیره نکرده‌ای' : 'این بار چیزی پیدا نشد'}</h3>
+                <p>{showSaved ? 'برای ذخیرهٔ کسب‌وکار، روی نشان ذخیره بزن.' : 'محدوده یا دسته را عوض کن و دوباره جست‌وجو کن.'}</p>
+                <button className="reset-button" onClick={resetFilters} data-testid="button-reset-filters">نمایش همهٔ کسب‌وکارها</button>
               </div>
             )}
           </div>

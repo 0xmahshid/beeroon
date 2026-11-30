@@ -105,8 +105,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       ) : (
         <>
           <DirectoryEmpty
-            title={isFiltered ? "با این فیلترها چیزی پیدا نشد" : related.length ? "مورد دقیق پیدا نشد" : query ? "نتیجه‌ای پیدا نشد" : neighborhood ? "این محله هنوز کسب‌وکاری نداره" : "اینجا هنوز کسب‌وکاری ثبت نشده"}
-            description={isFiltered ? "فیلترها رو پاک کن و دوباره ببین." : related.length ? "می‌تونی اسم کوتاه‌تری بنویسی یا دسته‌های مرتبط رو ببینی." : query ? "با اسم کوتاه‌تر امتحان کن یا دسته‌ها رو ببین." : "می‌تونی جای دیگه‌ای رو بگردی یا یک کسب‌وکار ثبت کنی."}
+            title={isFiltered ? "با این فیلترها چیزی پیدا نشد" : related.length ? "مورد دقیق پیدا نشد" : query ? "نتیجه‌ای پیدا نشد" : `در ${neighborhood?.name ?? city.name} هنوز کسب‌وکاری ثبت نشده`}
+            description={isFiltered ? "فیلترها رو پاک کن و دوباره ببین." : related.length ? "می‌تونی اسم کوتاه‌تری بنویسی یا دسته‌های مرتبط رو ببینی." : query ? "با اسم کوتاه‌تر امتحان کن یا دسته‌ها رو ببین." : "می‌تونی محدودهٔ جست‌وجو رو تغییر بدی یا کسب‌وکارت رو ثبت کنی."}
           >
             {isFiltered && <Link href={"/search?" + filterReset} className="directory-button directory-primary">پاک کردن فیلترها</Link>}
             {neighborhood && !isFiltered && <Link href={"/search?" + new URLSearchParams({ city: city.slug, q: query })} className="directory-button directory-primary">جست‌وجو در کل شهر</Link>}
