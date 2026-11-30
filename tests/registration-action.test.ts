@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildRegistrationInput, emptyRegistrationState, readRegistrationDraft,
-  readRegistrationValues, storeRegistrationDraft, validateRegistrationStep,
+  readRegistrationValues, registrationFormUrl, storeRegistrationDraft, validateRegistrationStep,
 } from "../lib/registration-action";
 import { validateRegistration } from "../lib/registration";
+import { accountReturnPath } from "../lib/account-routing";
 
 const { cookieValues } = vi.hoisted(() => ({ cookieValues: new Map<string, string>() }));
 vi.mock("next/headers", () => ({
@@ -40,6 +41,31 @@ describe("server-rendered registration", () => {
     const [key, encrypted] = [...cookieValues.entries()][0];
     cookieValues.set(key, (encrypted[0] === "a" ? "b" : "a") + encrypted.slice(1));
     expect(await readRegistrationDraft(owner)).toBeNull();
+  });
+
+  it("isolates approved edits and their published baseline from other forms and profiles", async () => {
+    const newListing = emptyRegistrationState();
+    const draft = { ...emptyRegistrationState(), editPublishedAt: "2026-11-30T12:05:00Z" };
+    const anotherId = "cbd59a5f-3e46-4cab-b5ba-eea1dcee52a2";
+    const edit = { ...owner, editId: taxonomyId };
+    await storeRegistrationDraft(owner, newListing);
+    await storeRegistrationDraft(edit, draft);
+    expect(await readRegistrationDraft(edit)).toEqual(draft);
+    expect(await readRegistrationDraft(owner)).toEqual(newListing);
+    expect(await readRegistrationDraft({ ...edit, userId: "another-owner" })).toBeNull();
+    expect(await readRegistrationDraft({ ...edit, editId: anotherId })).toBeNull();
+    const encryptedEdit = [...cookieValues.entries()].find(([key]) => key.includes(taxonomyId))!;
+    cookieValues.set(encryptedEdit[0].replace(taxonomyId, anotherId), encryptedEdit[1]);
+    expect(await readRegistrationDraft({ ...edit, editId: anotherId })).toBeNull();
+    await storeRegistrationDraft(edit, null);
+    expect(await readRegistrationDraft(edit)).toBeNull();
+    expect(await readRegistrationDraft(owner)).toEqual(newListing);
+  });
+
+  it("preserves the approved target after account login for an online shop", () => {
+    const path = registrationFormUrl("online_shop", "tehran", null, taxonomyId);
+    expect(path).toBe("/register-online-shop?city=tehran&edit=" + taxonomyId);
+    expect(accountReturnPath(new URL("/account?" + new URLSearchParams({ next: path }), "https://beeroon.example").searchParams.get("next"))).toBe(path);
   });
 
   it("retains earlier fields when posting contact fields and lets users clear choices on Back", () => {

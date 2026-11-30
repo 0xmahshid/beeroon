@@ -8,9 +8,7 @@ import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supa
 import { TELEGRAM_AUTH_EMAIL_DOMAIN } from "@/lib/telegram-sign-in.server";
 import { PHONE_AUTH_EMAIL_DOMAIN } from "@/lib/phone-auth";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
-import { deleteOwnedBusiness, setOwnedBusinessInstallments, setOwnedBusinessOfferings, setOwnedBusinessPhoneVisibility } from "@/lib/owned-business.server";
-import { INSTALLMENT_OPTIONS, isInstallmentMethod } from "@/lib/installments";
-import { readOfferings } from "@/lib/offerings";
+import { deleteOwnedBusiness } from "@/lib/owned-business.server";
 
 function read(form: FormData, key: string) {
   const value = form.get(key);
@@ -76,38 +74,6 @@ export async function removeListing(id: string, form: FormData) {
   const removed = await deleteOwnedBusiness(supabase, id).catch(() => false);
   revalidatePath("/account");
   redirect("/account?status=" + (removed ? "listing-deleted" : "listing-change-failed") + "#member-businesses");
-}
-
-export async function changePhoneVisibility(id: string, showPhone: boolean) {
-  const supabase = await createSupabaseServerClient();
-  const changed = await setOwnedBusinessPhoneVisibility(supabase, id, showPhone).catch(() => false);
-  revalidatePath("/account");
-  redirect("/account?status=" + (changed ? "phone-visibility-changed" : "listing-change-failed") + "#member-businesses");
-}
-
-export async function changeInstallmentMethods(id: string, form: FormData) {
-  const values = form.getAll("installment_methods");
-  if (values.length > INSTALLMENT_OPTIONS.length || !values.every(isInstallmentMethod)) {
-    redirect("/account?status=listing-change-failed#member-businesses");
-  }
-  const supabase = await createSupabaseServerClient();
-  const changed = await setOwnedBusinessInstallments(supabase, id, [...new Set(values)]).catch(() => false);
-  if (changed) revalidatePath("/business/" + id);
-  revalidatePath("/account");
-  redirect("/account?status=" + (changed ? "installments-changed" : "listing-change-failed") + "#member-businesses");
-}
-
-export async function changeBusinessOfferings(id: string, form: FormData) {
-  const offerings = readOfferings(form);
-  if (!offerings) redirect("/account?status=invalid-offerings#member-businesses");
-  const supabase = await createSupabaseServerClient();
-  const changed = await setOwnedBusinessOfferings(supabase, id, offerings).catch(() => false);
-  if (changed) {
-    revalidatePath("/business/" + id);
-    revalidatePath("/search");
-  }
-  revalidatePath("/account");
-  redirect("/account?status=" + (changed ? "offerings-changed" : "listing-change-failed") + "#member-businesses");
 }
 
 export async function removeMemberAccount(form: FormData) {

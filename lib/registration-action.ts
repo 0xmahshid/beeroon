@@ -31,9 +31,10 @@ export type RegistrationFormState = {
   error: string | null;
   done: boolean;
   requestId: string;
+  editPublishedAt?: string | null;
 };
 
-type DraftContext = { mode: RegistrationActionMode; userId: string; retryId: string | null };
+type DraftContext = { mode: RegistrationActionMode; userId: string; retryId: string | null; editId?: string | null };
 const draftLifetime = 30 * 60;
 const chunkSize = 2350;
 const maxChunks = 3;
@@ -42,8 +43,17 @@ export function registrationPagePath(mode: RegistrationActionMode) {
   return mode === "physical" ? "/register-business" : "/register-online-shop";
 }
 
-function cookiePrefix(mode: RegistrationActionMode) {
-  return mode === "physical" ? "beeroon_physical_draft" : "beeroon_online_draft";
+export function registrationFormUrl(mode: RegistrationActionMode, citySlug: string, retryId?: string | null, editId?: string | null) {
+  const search = new URLSearchParams();
+  if (/^[a-z0-9-]{1,50}$/.test(citySlug)) search.set("city", citySlug);
+  if (retryId) search.set("retry", retryId);
+  if (editId) search.set("edit", editId);
+  return registrationPagePath(mode) + (search.size ? "?" + search : "");
+}
+
+function cookiePrefix({ mode, editId }: DraftContext) {
+  const prefix = mode === "physical" ? "beeroon_physical_draft" : "beeroon_online_draft";
+  return editId ? prefix + "_edit_" + editId + "_" : prefix;
 }
 
 function draftKey() {
@@ -61,7 +71,7 @@ export async function readRegistrationDraft(context: DraftContext): Promise<Regi
   const key = draftKey();
   if (!key) return null;
   const jar = await cookies();
-  const prefix = cookiePrefix(context.mode);
+  const prefix = cookiePrefix(context);
   const raw = Array.from({ length: maxChunks }, (_, index) => jar.get(prefix + index)?.value ?? "").join("");
   if (!raw || raw.length > chunkSize * maxChunks) return null;
   try {
@@ -71,7 +81,7 @@ export async function readRegistrationDraft(context: DraftContext): Promise<Regi
     const payload = Buffer.concat([cipher.update(encrypted.subarray(28)), cipher.final()]);
     const record = JSON.parse(inflateRawSync(payload, { maxOutputLength: 20_000 }).toString("utf8"));
     if (record.userId !== context.userId || record.mode !== context.mode || record.retryId !== context.retryId ||
-        record.expiresAt < Date.now()) return null;
+        (record.editId ?? null) !== (context.editId ?? null) || record.expiresAt < Date.now()) return null;
     return record.state as RegistrationFormState;
   } catch {
     return null;
@@ -92,9 +102,10 @@ export async function storeRegistrationDraft(context: DraftContext, state: Regis
   }
 
   const jar = await cookies();
+  const prefix = cookiePrefix(context);
   for (let index = 0; index < maxChunks; index += 1) {
     const value = packed.slice(index * chunkSize, (index + 1) * chunkSize);
-    const name = cookiePrefix(context.mode) + index;
+    const name = prefix + index;
     if (!value && !jar.has(name)) continue;
     jar.set(name, value, {
       httpOnly: true,

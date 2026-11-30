@@ -1,18 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handleTelegramUpdate, notifyAdminOfBusiness, REJECTION_NOTE, telegramCodeDigest } from "../lib/telegram-moderation";
+import { EDIT_REJECTION_NOTE, handleTelegramUpdate, notifyAdminOfBusiness, notifyAdminOfBusinessEdit, REJECTION_NOTE, telegramCodeDigest } from "../lib/telegram-moderation";
 import { readAdminCallback } from "../lib/telegram-admin";
 import { type TelegramConfig, verifyTelegramSecret } from "../lib/telegram";
 
-const { from, rpc, listUsers, getUserById, updateUserById } = vi.hoisted(() => ({
-  from: vi.fn(), rpc: vi.fn(), listUsers: vi.fn(), getUserById: vi.fn(), updateUserById: vi.fn(),
+const { from, rpc, listUsers, getUserById, updateUserById, createSignedUrl } = vi.hoisted(() => ({
+  from: vi.fn(), rpc: vi.fn(), listUsers: vi.fn(), getUserById: vi.fn(), updateUserById: vi.fn(), createSignedUrl: vi.fn(),
 }));
 vi.mock("../lib/supabase-service", () => ({
-  createSupabaseServiceClient: () => ({ from, rpc, auth: { admin: { listUsers, getUserById, updateUserById } } }),
+  createSupabaseServiceClient: () => ({
+    from, rpc, auth: { admin: { listUsers, getUserById, updateUserById } }, storage: { from: () => ({ createSignedUrl }) },
+  }),
 }));
 
 const config: TelegramConfig = { token: "123456:fictitious_test_token_only", secret: "a".repeat(32), adminId: "17542", username: "SampleBot" };
 const administrator = Number(config.adminId);
 const businessId = "12345678-1234-5678-9234-567812345678";
+const ownerId = "45678901-4567-4567-8234-456789012345";
 const reviewPhone = "09120000000";
 const outbound = vi.fn();
 
@@ -70,7 +73,7 @@ describe("Telegram moderation", () => {
     from.mockReturnValue(databaseRow({
       id: businessId, name: "قهوه‌خانه", city_id: "mashhad", business_type: "physical", phone: "05120000000",
       offerings: ["قهوه ترک", "چای ایرانی"],
-      business_reviews: { version: 3, verification_phone: reviewPhone },
+      business_reviews: { owner_id: ownerId, version: 3, verification_phone: reviewPhone },
     }));
     expect(await notifyAdminOfBusiness(businessId)).toBe(true);
     const [card] = methods("sendMessage");
@@ -89,7 +92,7 @@ describe("Telegram moderation", () => {
   it("checks the online store and ordering methods, using an official contact for old applications", async () => {
     from.mockReturnValue(databaseRow({
       id: businessId, name: "فروشگاه نمونه", city_id: "mashhad", business_type: "online_shop",
-      business_reviews: [{ version: 2, verification_phone: null }],
+      business_reviews: [{ owner_id: ownerId, version: 2, verification_phone: null }],
       online_shop_details: [{ website_url: "https://example.com/shop", shipping_area: "مشهد" }],
     }));
     expect(await notifyAdminOfBusiness(businessId)).toBe(true);
@@ -151,6 +154,119 @@ describe("Telegram moderation", () => {
     expect(methods("sendMessage")).toHaveLength(0);
     expect(from).not.toHaveBeenCalled();
   });
+
+  it("only offers rejection when a registration has no owner and retires its obsolete approve button", async () => {
+    from.mockReturnValue(databaseRow({ id: businessId, name: "فروشگاه بدون مالک", business_reviews: null }));
+    expect(await notifyAdminOfBusiness(businessId)).toBe(true);
+    const [card] = methods("sendMessage");
+    expect(card.reply_markup.inline_keyboard[0].map((item: { callback_data: string }) => item.callback_data))
+      .toEqual([`review:r:${businessId}:1`]);
+    rpc.mockResolvedValue({ data: "owner_required", error: null });
+    await handleTelegramUpdate(config, press("a"));
+    expect(methods("answerCallbackQuery")[0].text).toContain("حساب صاحب کسب‌وکار مشخص نیست");
+    expect(methods("editMessageText")[0].reply_markup.inline_keyboard).toEqual([]);
+  });
+});
+
+describe("Telegram edit review", () => {
+  const pendingEdit = {
+    business_id: businessId, owner_id: ownerId, version: 7,
+    businesses: { name: "نام منتشرشده", city_id: "mashhad" },
+    draft_business: {
+      name: "نام تازه", phone: reviewPhone, show_phone: false,
+      address: "نشانی تازه", social_links: { instagram: "@fresh" }, installment_methods: ["digipay"],
+    },
+    draft_online_shop: null,
+  };
+
+  it("sends a protected edit-only card with a temporary preview for the owner's staged photo", async () => {
+    const imagePath = `${ownerId}/${businessId}.png`;
+    from.mockReturnValue(databaseRow({
+      ...pendingEdit, draft_business: { ...pendingEdit.draft_business, image_url: `/api/business-image/${imagePath}` },
+    }));
+    createSignedUrl.mockResolvedValue({ data: { signedUrl: "https://example.com/temporary-image" }, error: null });
+    expect(await notifyAdminOfBusinessEdit(businessId)).toBe(true);
+    expect(from).toHaveBeenCalledWith("business_edit_reviews");
+    expect(createSignedUrl).toHaveBeenCalledWith(imagePath, 600);
+    const [card] = methods("sendMessage");
+    expect(card.chat_id).toBe(config.adminId);
+    expect(card.protect_content).toBe(true);
+    expect(card.text).toContain("صفحهٔ فعلی «نام منتشرشده» همچنان فعال است");
+    expect(card.text).toContain("نام: نام تازه");
+    expect(card.text).toContain("نمایش شمارهٔ عمومی: خیر");
+    expect(card.text).toContain("فروش اقساطی: دیجی‌پی");
+    expect(card.reply_markup.inline_keyboard[0].map((item: { callback_data: string }) => item.callback_data))
+      .toEqual([`edit:a:${businessId}:7`, `edit:r:${businessId}:7`]);
+    expect(card.reply_markup.inline_keyboard[1][0].url).toBe("https://example.com/temporary-image");
+  });
+
+  it("includes updated hours, social and online shop details and marks photo removal", async () => {
+    const subcategoryId = "12345678-4321-5678-9234-567812345678";
+    const edit = {
+      ...pendingEdit,
+      businesses: { ...pendingEdit.businesses, image_url: "https://example.com/existing.png" },
+      draft_business: {
+        ...pendingEdit.draft_business, image_url: null, hours: "۹ تا ۱۸",
+        category_id: ownerId, subcategory_id: subcategoryId, social_links: { eitaa: "@fresh" },
+      },
+      draft_online_shop: { sales_type: "both", shipping_methods: ["post", "courier"], payment_methods: ["gateway"] },
+    };
+    from.mockImplementation((table: string) => {
+      if (table === "categories") return databaseRow({ name: "فروشگاه آنلاین" });
+      if (table === "subcategories") return databaseRow(null);
+      return databaseRow(edit);
+    });
+    expect(await notifyAdminOfBusinessEdit(businessId)).toBe(true);
+    const [card] = methods("sendMessage");
+    for (const detail of [
+      "دسته: فروشگاه آنلاین", `زیرگروه: ${subcategoryId}`, "ساعت کار: ۹ تا ۱۸", "ایتا: @fresh",
+      "روش فروش: عمده و خرده‌فروشی", "روش ارسال: پیک شهری، پست", "روش پرداخت: درگاه آنلاین", "حذف عکس فعلی درخواست شده است.",
+    ]) expect(card.text).toContain(detail);
+    expect(createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("opens the pending-edit queue with a link back to registrations", async () => {
+    const range = vi.fn().mockResolvedValue({ data: [pendingEdit], error: null });
+    const query = { select: () => query, eq: () => query, order: () => query, range };
+    from.mockReturnValue(query);
+    await handleTelegramUpdate(config, message("/edits"));
+    expect(range).toHaveBeenCalledWith(0, 3);
+    const [card, navigation] = methods("sendMessage");
+    expect(card.reply_markup.inline_keyboard[0][0].callback_data).toBe(`edit:a:${businessId}:7`);
+    expect(navigation.reply_markup.inline_keyboard[0][0].callback_data).toBe("menu:pending:1");
+  });
+
+  it("routes authorized edit approvals and rejects to the edit RPC and only contacts the owner once", async () => {
+    rpc.mockResolvedValueOnce({ data: "approved", error: null })
+      .mockResolvedValueOnce({ data: "rejected", error: null }).mockResolvedValueOnce({ data: "already_rejected", error: null });
+    from.mockImplementation((table: string) => databaseRow(table === "business_reviews" ? { owner_id: ownerId } :
+      table === "telegram_account_links" ? { chat_id: 1876543 } : { name: "کسب‌وکار" }));
+    await handleTelegramUpdate(config, button(`edit:a:${businessId}:7`, 20));
+    expect(rpc).not.toHaveBeenCalled();
+    await handleTelegramUpdate(config, button(`edit:a:${businessId}:7`, administrator, "private",
+      `ویرایش\nشمارهٔ خصوصی بررسی: ${reviewPhone}`));
+    expect(rpc).toHaveBeenNthCalledWith(1, "review_business_edit", {
+      p_business_id: businessId, p_version: 7, p_status: "approved", p_rejection_reason: null,
+    });
+    expect(methods("editMessageText")[0].text).not.toContain(reviewPhone);
+    await handleTelegramUpdate(config, button(`edit:r:${businessId}:8`));
+    await handleTelegramUpdate(config, button(`edit:r:${businessId}:8`));
+    expect(rpc).toHaveBeenNthCalledWith(2, "review_business_edit", {
+      p_business_id: businessId, p_version: 8, p_status: "rejected", p_rejection_reason: EDIT_REJECTION_NOTE,
+    });
+    const [notice] = methods("sendMessage");
+    expect(methods("sendMessage")).toHaveLength(1);
+    expect(notice.chat_id).toBe("1876543");
+    expect(notice.text).toContain(EDIT_REJECTION_NOTE);
+  });
+
+  it("retires an old edit card when the request is no longer in the queue", async () => {
+    rpc.mockResolvedValue({ data: "missing", error: null });
+    await handleTelegramUpdate(config, button(`edit:a:${businessId}:7`));
+    expect(methods("answerCallbackQuery")[0].text).toBe("این درخواست دیگر در صف بررسی نیست.");
+    expect(methods("editMessageText")[0].reply_markup.inline_keyboard).toEqual([]);
+    expect(methods("sendMessage")).toHaveLength(0);
+  });
 });
 
 describe("Telegram management keyboard", () => {
@@ -162,7 +278,7 @@ describe("Telegram management keyboard", () => {
     expect(methods("sendMessage")).toHaveLength(2);
     expect(adminReply.protect_content).toBe(true);
     expect(adminReply.reply_markup.keyboard.flat().map((key: { text: string }) => key.text))
-      .toEqual(["در انتظار بررسی", "منتشرشده‌ها", "ردشده‌ها", "کسب‌وکارهای حذف‌شده", "حساب‌ها", "حساب‌های حذف‌شده", "آمار", "منوی مدیریت"]);
+      .toEqual(["در انتظار بررسی", "ویرایش‌های در انتظار بررسی", "منتشرشده‌ها", "ردشده‌ها", "کسب‌وکارهای حذف‌شده", "حساب‌ها", "حساب‌های حذف‌شده", "آمار", "منوی مدیریت"]);
     expect(memberReply.reply_markup).toBeUndefined();
     expect(from).not.toHaveBeenCalled();
   });
@@ -209,7 +325,7 @@ describe("Telegram management keyboard", () => {
     rpc.mockResolvedValue({ data: "pending", error: null });
     from.mockReturnValue(databaseRow({
       id: businessId, name: "فروشگاه نمونه", business_type: "physical",
-      business_reviews: { version: 6, verification_phone: reviewPhone },
+      business_reviews: { owner_id: ownerId, version: 6, verification_phone: reviewPhone },
     }));
     await handleTelegramUpdate(config, button(`mod:redo:${businessId}:5`));
     expect(rpc).toHaveBeenCalledWith("manage_business_review", {

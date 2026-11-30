@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import TelegramAccountLink from "@/components/TelegramAccountLink";
-import OfferingsFields from "@/components/OfferingsFields";
 import BusinessProfileShare from "@/components/BusinessProfileShare";
 import { businessProfilePath, businessProfileUrl } from "@/lib/business-profile-url";
-import { INSTALLMENT_OPTIONS, installmentLabels } from "@/lib/installments";
 import { accountReturnPath, accountUrl } from "@/lib/account-routing";
 import { seedCities } from "@/lib/cities";
 import { listOwnedBusinesses } from "@/lib/owned-business.server";
@@ -12,7 +10,7 @@ import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supa
 import { telegramConfig } from "@/lib/telegram";
 import { hasPhoneSignInConfiguration } from "@/lib/phone-sign-in.server";
 import type { Business } from "@/lib/types";
-import { changeBusinessOfferings, changeInstallmentMethods, changePhoneVisibility, removeListing, removeMemberAccount, signOutMember, submitAccount } from "./actions";
+import { removeListing, removeMemberAccount, signOutMember, submitAccount } from "./actions";
 import TelegramSignIn from "./TelegramSignIn";
 import PhoneSignIn from "./PhoneSignIn";
 import "./member.css";
@@ -33,10 +31,7 @@ const messages: Record<string, { type: "error" | "success"; text: string }> = {
   "link-expired": { type: "error", text: "اعتبار این لینک تمام شده. دوباره برای ورود یا بازیابی رمز اقدام کن." },
   "password-changed": { type: "success", text: "رمز تازه ذخیره شد." },
   "listing-deleted": { type: "success", text: "کسب‌وکار حذف شد." },
-  "phone-visibility-changed": { type: "success", text: "تنظیم نمایش شماره ذخیره شد." },
-  "installments-changed": { type: "success", text: "روش‌های فروش اقساطی به‌روز شد." },
-  "offerings-changed": { type: "success", text: "کالاها و خدمات به‌روز شدن." },
-  "invalid-offerings": { type: "error", text: "تا ۱۲ کالا یا خدمت بنویس. هر مورد باید بین ۲ تا ۶۰ کاراکتر باشه." },
+  "edit-unavailable": { type: "error", text: "این پروفایل برای ویرایش در دسترس نیست." },
   "listing-change-failed": { type: "error", text: "تغییر ثبت نشد. درخواست رو دوباره باز کن و امتحان کن." },
   "account-confirm-needed": { type: "error", text: "برای حذف حساب، تیک تأیید رو بزن." },
   "account-delete-failed": { type: "error", text: "حذف حساب انجام نشد. دوباره امتحان کن." },
@@ -157,7 +152,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           <strong>هنوز کسب‌وکاری ثبت نکردی.</strong>
           <p>بعد از ثبت، نتیجهٔ بررسی اینجا میاد.</p>
         </div>}
-        {records?.map(({ businesses: business, rejection_reason: reason, show_phone: showPhone, can_show_phone: canShowPhone }) => {
+        {records?.map(({ businesses: business, rejection_reason: reason, edit_review: editReview }) => {
           const city = seedCities.find((item) => item.id === business.city_id)?.name;
           const form = business.business_type === "online_shop" ? "/register-online-shop" : "/register-business";
           return (
@@ -173,34 +168,22 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                 <Link href={form + "?retry=" + business.id} className="member-secondary">اصلاح و ارسال دوباره</Link>
               </div>}
               {business.status === "approved" && <>
-                <Link className="member-profile-link" href={businessProfilePath(business.id)}>دیدن صفحهٔ منتشرشده <span aria-hidden="true">←</span></Link>
+                <div className="member-profile-actions">
+                  <Link className="member-profile-link" href={businessProfilePath(business.id)}>دیدن صفحهٔ منتشرشده <span aria-hidden="true">←</span></Link>
+                  {editReview?.status !== "pending" && <Link href={form + "?edit=" + business.id} className="member-secondary">
+                    {editReview?.status === "rejected" ? "اصلاح تغییرات" : "ویرایش پروفایل"}
+                  </Link>}
+                </div>
+                {editReview?.status === "pending" && <div className="member-review-note">
+                  <strong>تغییرات در حال بررسیه</strong>
+                  <p>تا زمان تأیید پشتیبانی، صفحهٔ فعلی برای همه قابل دیدنه.</p>
+                </div>}
+                {editReview?.status === "rejected" && <div className="member-review-note">
+                  <strong>تغییرات به اصلاح نیاز داره</strong>
+                  <p>{editReview.rejection_reason || "اطلاعات رو اصلاح کن و دوباره برای بررسی بفرست."}</p>
+                </div>}
                 <div className="member-profile-share"><BusinessProfileShare url={businessProfileUrl(business.id)} label="لینک برای بیو" /></div>
-                {business.business_type !== "online_shop" && <details className="member-installments">
-                  <summary>کالاها و خدمات{business.offerings?.length ? " · " + business.offerings.join("، ") : ""}</summary>
-                  <form action={changeBusinessOfferings.bind(null, business.id)}>
-                    <OfferingsFields id={"offerings-" + business.id} selected={business.offerings ?? []} />
-                    <button type="submit" className="member-secondary">ذخیرهٔ کالاها و خدمات</button>
-                  </form>
-                </details>}
-                <details className="member-installments">
-                  <summary>فروش اقساطی{installmentLabels(business.installment_methods).length > 0 && " · " + installmentLabels(business.installment_methods).join("، ")}</summary>
-                  <form action={changeInstallmentMethods.bind(null, business.id)}>
-                    <fieldset>
-                      <legend>روش‌هایی که الان ارائه می‌کنی</legend>
-                      {INSTALLMENT_OPTIONS.map(([key, label]) => <label key={key}>
-                        <input type="checkbox" name="installment_methods" value={key} defaultChecked={business.installment_methods?.includes(key)} />{label}
-                      </label>)}
-                    </fieldset>
-                    <button type="submit" className="member-secondary">ذخیرهٔ روش‌های اقساط</button>
-                  </form>
-                </details>
               </>}
-              {canShowPhone && <div className="member-listing-privacy">
-                <span>{showPhone ? "نمایش شماره عمومی است" : "شمارهٔ تماس خصوصی است"}</span>
-                <form action={changePhoneVisibility.bind(null, business.id, !showPhone)}>
-                  <button type="submit" className="member-secondary">{showPhone ? "خصوصی کردن شماره" : "نمایش عمومی شماره"}</button>
-                </form>
-              </div>}
               <details className="member-destructive">
                 <summary>حذف کسب‌وکار</summary>
                 <p>«{business.name}» و صفحهٔ عمومی و درخواست بررسی‌اش برای همیشه حذف می‌شن.</p>

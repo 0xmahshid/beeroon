@@ -39,4 +39,17 @@ export type OwnedBusinessDraft = OwnedBusinessFields & {
   shop: OwnedShopFields | null;
 };
 
+export type OwnedBusinessEditReview = {
+  status: "pending" | "rejected" | "approved";
+  version: number;
+  rejection_reason: string | null;
+  submitted_at: string;
+  decided_at: string | null;
+};
+
+export type OwnedBusinessEditDraft = OwnedBusinessDraft & {
+  edit_review: OwnedBusinessEditReview | null;
+  published_at: string | null;
+};
+
 export const BUSINESS_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

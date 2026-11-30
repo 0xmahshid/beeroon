@@ -1,22 +1,32 @@
 import { createHash } from "node:crypto";
+import { businessProfileUrl } from "./business-profile-url";
 import { seedCities } from "./cities";
+import { installmentLabels } from "./installments";
+import { PAYMENT_OPTIONS, SHIPPING_OPTIONS } from "./registration";
+import { mergeSocialLinks, SOCIAL_NETWORKS } from "./social";
 import { createSupabaseServiceClient } from "./supabase-service";
-import { ADMIN_LISTINGS_PAGE_SIZE, adminSection, closeAdminButtons, confirmPause, manageAccountLogin, readAdminCallback, showAdminView } from "./telegram-admin";
+import { ADMIN_LISTINGS_PAGE_SIZE, adminSection, closeAdminButtons, confirmPause, manageAccountLogin, readAdminCallback, showAdminView, type PendingAdminSection } from "./telegram-admin";
 import { handleTelegramSignInMessage } from "./telegram-sign-in.server";
 import { type TelegramConfig, telegramCall, telegramConfig, telegramMessage } from "./telegram";
+import type { OnlineShopDetails } from "./types";
 
 type Service = NonNullable<ReturnType<typeof createSupabaseServiceClient>>;
-const BUSINESS_FIELDS = "id,name,city_id,business_type,address,phone,instagram,telegram,website_url,neshan,short_description,offerings,business_reviews(version,verification_phone),online_shop_details(website_url,specialty_category,shipping_area)";
-const CALLBACK = /^review:(a|r):([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}):(\d{1,10})$/;
+const BUSINESS_FIELDS = "id,name,city_id,business_type,address,phone,instagram,telegram,website_url,neshan,short_description,offerings,business_reviews(owner_id,version,verification_phone),online_shop_details(website_url,specialty_category,shipping_area)";
+const EDIT_FIELDS = "business_id,owner_id,version,draft_business,draft_online_shop,businesses!inner(name,city_id,image_url)";
+const CALLBACK = /^(review|edit):(a|r):([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}):(\d{1,10})$/;
 const LINK_START = /^\/start(?:@(?:[A-Za-z0-9_]{5,32}))? link_([A-Za-z0-9_-]{32})$/;
 const PRIVATE_PHONE_LINE = "شمارهٔ خصوصی بررسی";
 
 export const REJECTION_NOTE =
   "پشتیبانی نتوانست اطلاعات کسب‌وکارت را تأیید کند. در «حساب من» شمارهٔ بررسی، راه تماس عمومی و نشانی یا لینک رسمی را بررسی کن و اطلاعات درست را دوباره بفرست.";
+export const EDIT_REJECTION_NOTE =
+  "پشتیبانی نتوانست تغییرات کسب‌وکارت را تأیید کند. صفحهٔ فعلی‌ات در بیرون همچنان نمایش داده می‌شود. از «حساب من» اطلاعات را اصلاح و دوباره ارسال کن.";
 const PAUSE_NOTE = "نمایش عمومی کسب‌وکارت متوقف شد. اطلاعات را در «حساب من» بررسی و درخواست را دوباره بفرست.";
 
-type ReviewDetails = { version: number; verification_phone: string | null };
+type ReviewDetails = { owner_id: string | null; version: number; verification_phone: string | null };
 type OnlineShop = { website_url: string | null; specialty_category: string | null; shipping_area: string | null };
+type EditedShop = OnlineShop & Partial<Pick<OnlineShopDetails, "sales_type" | "shipping_methods" | "payment_methods">>;
+const SALES_TYPES = { retail: "خرده‌فروشی", wholesale: "عمده‌فروشی", both: "عمده و خرده‌فروشی" };
 type PendingBusiness = {
   id: string;
   name: string;
@@ -34,14 +44,31 @@ type PendingBusiness = {
   online_shop_details?: OnlineShop | OnlineShop[] | null;
 };
 
+type PendingEdit = {
+  business_id: string;
+  owner_id: string;
+  version: number;
+  draft_business: Omit<PendingBusiness, "id" | "business_type" | "business_reviews" | "online_shop_details"> & {
+    social_links?: unknown;
+    show_phone: boolean;
+    installment_methods?: string[];
+    image_url?: string | null;
+    hours?: string | null;
+    category_id?: string | null;
+    subcategory_id?: string | null;
+  };
+  draft_online_shop: EditedShop | null;
+  businesses: Pick<PendingBusiness, "name" | "city_id"> & { image_url?: string | null };
+};
+
 type TelegramActor = { id?: number; is_bot?: boolean };
 type TelegramChat = { id?: number; type?: string };
 type TelegramMessage = { message_id?: number; chat?: TelegramChat; from?: TelegramActor; text?: string };
 type TelegramCallback = { id?: string; from?: TelegramActor; message?: TelegramMessage; data?: string };
 type TelegramUpdate = { message?: TelegramMessage; callback_query?: TelegramCallback };
 
-function field(value: string | null | undefined, limit = 180) {
-  return value?.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, limit);
+function field(value: unknown, limit = 180) {
+  return typeof value === "string" ? value.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, limit) : "";
 }
 
 function pendingText(business: PendingBusiness, privatePhone: string | null | undefined) {
@@ -94,12 +121,102 @@ function pendingText(business: PendingBusiness, privatePhone: string | null | un
 async function sendReviewCard(config: TelegramConfig, business: PendingBusiness) {
   const review = Array.isArray(business.business_reviews) ? business.business_reviews[0] : business.business_reviews;
   const callback = `${business.id}:${review?.version ?? 1}`;
-  return telegramMessage(config, config.adminId, pendingText(business, review?.verification_phone), {
+  const approve = review?.owner_id ? [{ text: "✅ تأیید و انتشار", callback_data: `review:a:${callback}` }] : [];
+  const text = pendingText(business, review?.verification_phone);
+  return telegramMessage(config, config.adminId, review?.owner_id ? text : `${text}\n\nاین درخواست به حساب صاحب کسب‌وکار وصل نیست. ثبت‌کننده باید از حساب خودش دوباره درخواست بفرستد.`, {
     protect_content: true,
     reply_markup: { inline_keyboard: [[
-      { text: "✅ تأیید و انتشار", callback_data: `review:a:${callback}` },
+      ...approve,
       { text: "❌ رد درخواست", callback_data: `review:r:${callback}` },
     ]] },
+  });
+}
+
+async function editPhotoPreview(supabase: Service, edit: PendingEdit) {
+  const image = edit.draft_business.image_url;
+  if (!image || image === edit.businesses.image_url) return null;
+  const prefix = `/api/business-image/${edit.owner_id}/`;
+  if (!image.startsWith(prefix)) return null;
+  const filename = image.slice(prefix.length);
+  if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}\.(?:jpg|png|webp)$/.test(filename)) return null;
+  const { data } = await supabase.storage.from("member-business-images").createSignedUrl(`${edit.owner_id}/${filename}`, 600);
+  return data?.signedUrl ?? null;
+}
+
+async function categoryLabel(supabase: Service, table: "categories" | "subcategories", id?: string | null) {
+  if (!id) return "";
+  try {
+    const { data } = await supabase.from(table).select("name").eq("id", id).maybeSingle();
+    return field(data?.name, 100) || field(id, 50);
+  } catch {
+    return field(id, 50);
+  }
+}
+
+function methodLabels(options: readonly (readonly [string, string])[], selected?: readonly string[]) {
+  return options.filter(([key]) => selected?.includes(key)).map(([, label]) => label).join("، ");
+}
+
+async function sendEditCard(supabase: Service, config: TelegramConfig, edit: PendingEdit) {
+  const draft = edit.draft_business;
+  const links = mergeSocialLinks(draft.social_links, draft);
+  const [category, subcategory, preview] = await Promise.all([
+    categoryLabel(supabase, "categories", draft.category_id),
+    categoryLabel(supabase, "subcategories", draft.subcategory_id),
+    editPhotoPreview(supabase, edit).catch(() => null),
+  ]);
+  const cityId = draft.city_id ?? edit.businesses.city_id;
+  const city = seedCities.find((record) => record.id === cityId)?.name || field(cityId);
+  const shop = edit.draft_online_shop;
+  const sales = shop?.sales_type && SALES_TYPES[shop.sales_type];
+  const shipping = methodLabels(SHIPPING_OPTIONS, shop?.shipping_methods);
+  const payment = methodLabels(PAYMENT_OPTIONS, shop?.payment_methods);
+  const installment = installmentLabels(draft.installment_methods).join("، ");
+  const offerings = draft.offerings?.map((label) => field(label, 60)).filter(Boolean).join("، ");
+  const photoRemoved = Boolean(edit.businesses.image_url && draft.image_url === null);
+  const text = [
+    "ویرایش کسب‌وکار در انتظار بررسی",
+    `صفحهٔ فعلی «${field(edit.businesses.name)}» همچنان فعال است.`,
+    businessProfileUrl(edit.business_id),
+    "",
+    "اطلاعات پیشنهادی",
+    `نام: ${field(draft.name) || "—"}`,
+    city && `شهر: ${city}`,
+    category && `دسته: ${category}`,
+    subcategory && `زیرگروه: ${subcategory}`,
+    field(draft.address) && `نشانی: ${field(draft.address)}`,
+    field(draft.neshan) && `نقشه: ${field(draft.neshan)}`,
+    field(draft.hours, 120) && `ساعت کار: ${field(draft.hours, 120)}`,
+    field(draft.phone, 30) && `${PRIVATE_PHONE_LINE}: ${field(draft.phone, 30)}`,
+    `نمایش شمارهٔ عمومی: ${draft.show_phone ? "بله" : "خیر"}`,
+    field(draft.website_url || shop?.website_url) && `وب‌سایت: ${field(draft.website_url || shop?.website_url)}`,
+    field(shop?.specialty_category) && `نوع محصولات: ${field(shop?.specialty_category)}`,
+    field(shop?.shipping_area) && `محدودهٔ ارسال: ${field(shop?.shipping_area)}`,
+    sales && `روش فروش: ${sales}`,
+    shipping && `روش ارسال: ${shipping}`,
+    payment && `روش پرداخت: ${payment}`,
+    photoRemoved ? "حذف عکس فعلی درخواست شده است." : null,
+    offerings && `کالاها و خدمات: ${offerings}`,
+    `فروش اقساطی: ${installment || "اعلام نشده"}`,
+    field(draft.short_description, 350) && `معرفی: ${field(draft.short_description, 350)}`,
+    ...SOCIAL_NETWORKS.map(({ key, label }) => {
+      const link = field(links[key], 100);
+      return link && `${label}: ${link}`;
+    }),
+    "",
+    "اطلاعات پیشنهادی را با راه تماس و نشانی رسمی کسب‌وکار تطبیق بده.",
+  ].filter((line) => line !== undefined && line !== null).join("\n").slice(0, 3900);
+  const reference = `${edit.business_id}:${edit.version}`;
+  return telegramMessage(config, config.adminId, text, {
+    protect_content: true,
+    link_preview_options: { is_disabled: true },
+    reply_markup: { inline_keyboard: [
+      [
+        { text: "✅ تأیید و انتشار تغییرات", callback_data: `edit:a:${reference}` },
+        { text: "❌ رد تغییرات", callback_data: `edit:r:${reference}` },
+      ],
+      ...(preview ? [[{ text: "دیدن عکس پیشنهادی · ۱۰ دقیقه", url: preview }]] : []),
+    ] },
   });
 }
 
@@ -116,12 +233,34 @@ export async function notifyAdminOfBusiness(businessId: string) {
   }
 }
 
+export async function notifyAdminOfBusinessEdit(businessId: string) {
+  try {
+    const config = telegramConfig();
+    const supabase = createSupabaseServiceClient();
+    if (!config || !supabase) return false;
+    const { data, error } = await supabase.from("business_edit_reviews").select(EDIT_FIELDS)
+      .eq("business_id", businessId).eq("status", "pending").eq("businesses.status", "approved").maybeSingle();
+    return !error && data ? await sendEditCard(supabase, config, data as unknown as PendingEdit) : false;
+  } catch {
+    return false;
+  }
+}
+
 function directChat(message: TelegramMessage) {
   const chat = message.chat;
   return chat?.type === "private" && Number.isSafeInteger(chat.id) && Number(chat.id) > 0 ? chat.id : undefined;
 }
 
-async function sendPending(supabase: Service, config: TelegramConfig, offset: number) {
+async function sendPending(supabase: Service, config: TelegramConfig, offset: number, section: PendingAdminSection) {
+  if (section === "pending-edits") {
+    const { data, error } = await supabase.from("business_edit_reviews").select(EDIT_FIELDS)
+      .eq("status", "pending").eq("businesses.status", "approved").order("submitted_at", { ascending: false })
+      .order("business_id").range(offset, offset + ADMIN_LISTINGS_PAGE_SIZE);
+    if (error || !data) return null;
+    const items = data.slice(0, ADMIN_LISTINGS_PAGE_SIZE);
+    for (const edit of items) await sendEditCard(supabase, config, edit as unknown as PendingEdit);
+    return { count: items.length, more: data.length > ADMIN_LISTINGS_PAGE_SIZE };
+  }
   const { data, error } = await supabase.from("businesses").select(BUSINESS_FIELDS)
     .eq("status", "pending").order("updated_at", { ascending: false }).order("id")
     .range(offset, offset + ADMIN_LISTINGS_PAGE_SIZE);
@@ -160,7 +299,7 @@ async function incomingMessage(supabase: Service, config: TelegramConfig, messag
   }
   const section = String(chatId) === config.adminId ? adminSection(text) : undefined;
   if (section) {
-    await showAdminView(supabase, config, { section, page: 1 }, (offset) => sendPending(supabase, config, offset));
+    await showAdminView(supabase, config, { section, page: 1 }, (offset, kind) => sendPending(supabase, config, offset, kind));
     return;
   }
   if (text === "/start" || text === "/help") {
@@ -189,7 +328,7 @@ async function handleAdminCallback(
 ) {
   if (action.type === "view") {
     await Promise.allSettled([answer("در حال دریافت…"), closeAdminButtons(config, messageId)]);
-    await showAdminView(supabase, config, action, (offset) => sendPending(supabase, config, offset));
+    await showAdminView(supabase, config, action, (offset, kind) => sendPending(supabase, config, offset, kind));
     return;
   }
   if (action.type === "cancel") {
@@ -256,30 +395,33 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
     await answer("این دکمه معتبر نیست.");
     return;
   }
-  const [, action, businessId, rawVersion] = submitted;
+  const [, queue, action, businessId, rawVersion] = submitted;
   const version = Number(rawVersion);
   if (version < 1 || version > 2_147_483_647) {
     await answer("نسخهٔ درخواست معتبر نیست.");
     return;
   }
   const status = action === "a" ? "approved" : "rejected";
-  const { data: result, error } = await supabase.rpc("review_business", {
+  const edit = queue === "edit";
+  const rejectionNote = edit ? EDIT_REJECTION_NOTE : REJECTION_NOTE;
+  const { data: result, error } = await supabase.rpc(edit ? "review_business_edit" : "review_business", {
     p_business_id: businessId,
     p_version: version,
     p_status: status,
-    p_rejection_reason: status === "rejected" ? REJECTION_NOTE : null,
+    p_rejection_reason: status === "rejected" ? rejectionNote : null,
   });
   if (error) {
     await answer("ثبت تصمیم انجام نشد. دوباره بزن.");
     return;
   }
   const labels: Record<string, string> = {
-    approved: "تأیید و منتشر شد.",
-    rejected: "رد شد. راهنمای اصلاح در حساب کاربر ثبت شد.",
-    already_approved: "این درخواست قبلاً منتشر شده.",
+    approved: edit ? "تغییرات تأیید و منتشر شد." : "تأیید و منتشر شد.",
+    rejected: edit ? "تغییرات رد شد و صفحهٔ فعلی فعال ماند. راهنمای اصلاح در حساب کاربر ثبت شد." : "رد شد. راهنمای اصلاح در حساب کاربر ثبت شد.",
+    already_approved: edit ? "این تغییرات قبلاً منتشر شده." : "این درخواست قبلاً منتشر شده.",
     already_rejected: "این درخواست قبلاً رد شده.",
     stale: "نسخهٔ تازه‌ای از این درخواست رسیده است.",
-    missing: "این درخواست دیگر در دسترس نیست.",
+    missing: "این درخواست دیگر در صف بررسی نیست.",
+    owner_required: "حساب صاحب کسب‌وکار مشخص نیست. برای انتشار، صاحب کسب‌وکار باید دوباره درخواست بفرستد.",
   };
   const label = typeof result === "string" ? labels[result] : undefined;
   if (!label) {
@@ -297,7 +439,7 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
       reply_markup: { inline_keyboard: [] },
       link_preview_options: { is_disabled: true },
     }),
-    result === "rejected" ? sendRejection(supabase, config, businessId) : undefined,
+    result === "rejected" ? sendRejection(supabase, config, businessId, rejectionNote) : undefined,
   ]);
 }
 

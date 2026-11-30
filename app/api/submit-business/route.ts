@@ -63,13 +63,13 @@ export async function POST(request: NextRequest) {
     return json({ id: result.business_id, status: "pending" }, result.is_new ? 201 : 200);
   } catch (error) {
     if (error instanceof OwnedBusinessError) {
-      const status = {
+      const statuses: Partial<Record<OwnedBusinessError["code"], number>> = {
         "invalid-input": 400,
         "not-authenticated": 401,
         "retry-unavailable": 409,
         "unavailable": 503,
-      }[error.code] ?? 503;
-      return json({ error: error.code }, status);
+      };
+      return json({ error: error.code }, statuses[error.code] ?? 503);
     }
     return json({ error: "unavailable" }, 503);
   }

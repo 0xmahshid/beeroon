@@ -6,6 +6,7 @@ type Service = NonNullable<ReturnType<typeof createSupabaseServiceClient>>;
 const labels = {
   menu: "منوی مدیریت",
   pending: "در انتظار بررسی",
+  "pending-edits": "ویرایش‌های در انتظار بررسی",
   published: "منتشرشده‌ها",
   rejected: "ردشده‌ها",
   "deleted-listings": "کسب‌وکارهای حذف‌شده",
@@ -14,6 +15,7 @@ const labels = {
   summary: "آمار",
 } as const;
 type Section = keyof typeof labels;
+export type PendingAdminSection = "pending" | "pending-edits";
 type View = { section: Section; page: number };
 export type AdminPage = { count: number; more: boolean };
 type Callback =
@@ -35,6 +37,7 @@ const COMMANDS: Record<string, Section> = {
   "/help": "menu",
   "/menu": "menu",
   "/pending": "pending",
+  "/edits": "pending-edits",
   "/published": "published",
   "/rejected": "rejected",
   "/deleted": "deleted-listings",
@@ -99,8 +102,9 @@ function showMenu(config: TelegramConfig) {
   return adminMessage(config, "یکی از گزینه‌ها را از منوی پایین انتخاب کن.", {
     reply_markup: {
       keyboard: [
-        [labels.pending, labels.published],
-        [labels.rejected, labels["deleted-listings"]],
+        [labels.pending, labels["pending-edits"]],
+        [labels.published, labels.rejected],
+        [labels["deleted-listings"]],
         [labels.accounts, labels["deleted-accounts"]],
         [labels.summary, labels.menu],
       ].map((row) => row.map((text) => ({ text }))),
@@ -117,7 +121,12 @@ function finishPage(config: TelegramConfig, section: Section, page: number, resu
   if (results.more && page < MAX_PAGE) buttons.push({ text: "صفحهٔ بعد", callback_data: `menu:${section}:${page + 1}` });
   const heading = `${labels[section]} · صفحهٔ ${numberFormat.format(page)}`;
   const message = results.count ? heading : `${heading}\nموردی در این صفحه وجود ندارد.`;
-  return adminMessage(config, message, buttons.length ? { reply_markup: { inline_keyboard: [buttons] } } : {});
+  const keyboard = buttons.length ? [buttons] : [];
+  if (section === "pending" || section === "pending-edits") {
+    const otherQueue = section === "pending" ? "pending-edits" : "pending";
+    keyboard.push([{ text: labels[otherQueue], callback_data: `menu:${otherQueue}:1` }]);
+  }
+  return adminMessage(config, message, keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {});
 }
 
 async function showListings(supabase: Service, config: TelegramConfig, section: "published" | "rejected", offset: number) {
@@ -194,8 +203,10 @@ async function showDeletedAccounts(supabase: Service, config: TelegramConfig, of
 }
 
 async function showSummary(supabase: Service, config: TelegramConfig) {
-  const [pending, published, rejected, deletedListings, accounts, deletedAccounts] = await Promise.all([
+  const [pending, pendingEdits, published, rejected, deletedListings, accounts, deletedAccounts] = await Promise.all([
     supabase.from("businesses").select("id", { count: "exact", head: true }).eq("status", "pending"),
+    supabase.from("business_edit_reviews").select("business_id,businesses!inner(status)", { count: "exact", head: true })
+      .eq("status", "pending").eq("businesses.status", "approved"),
     supabase.from("businesses").select("id", { count: "exact", head: true }).eq("status", "approved"),
     supabase.from("businesses").select("id", { count: "exact", head: true }).eq("status", "rejected"),
     supabase.from("deleted_business_listings").select("business_id", { count: "exact", head: true }),
@@ -204,7 +215,8 @@ async function showSummary(supabase: Service, config: TelegramConfig) {
   ]);
   const accountCount = accounts.error ? undefined : accounts.data.total;
   const values = [
-    [labels.pending, pending.count], [labels.published, published.count], [labels.rejected, rejected.count],
+    [labels.pending, pending.count], [labels["pending-edits"], pendingEdits.count],
+    [labels.published, published.count], [labels.rejected, rejected.count],
     [labels["deleted-listings"], deletedListings.count], [labels.accounts, accountCount],
     [labels["deleted-accounts"], deletedAccounts.count],
   ] as const;
@@ -214,7 +226,7 @@ async function showSummary(supabase: Service, config: TelegramConfig) {
 
 export async function showAdminView(
   supabase: Service, config: TelegramConfig, { section, page }: View,
-  showPending: (offset: number) => Promise<AdminPage | null>,
+  showPending: (offset: number, queue: PendingAdminSection) => Promise<AdminPage | null>,
 ) {
   if (section === "menu") return showMenu(config);
   if (section === "summary") return showSummary(supabase, config);
@@ -222,7 +234,8 @@ export async function showAdminView(
   const listingOffset = (page - 1) * ADMIN_LISTINGS_PAGE_SIZE;
   let results;
   switch (section) {
-    case "pending": results = await showPending(listingOffset); break;
+    case "pending":
+    case "pending-edits": results = await showPending(listingOffset, section); break;
     case "published":
     case "rejected": results = await showListings(supabase, config, section, listingOffset); break;
     case "deleted-listings": results = await showDeletedListings(supabase, config, accountOffset); break;

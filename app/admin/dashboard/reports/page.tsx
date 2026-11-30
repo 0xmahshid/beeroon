@@ -125,7 +125,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                 <p><time dateTime={report.created_at}>{dateFormat.format(new Date(report.created_at))}</time></p>
               </div>
               <div className={styles.actions}>
-                <Link href={`/admin/dashboard/edit/${report.business_id}`}>دیدن و ویرایش کسب‌وکار</Link>
+                <Link href={`/admin/dashboard/edit/${report.business_id}`}>دیدن اطلاعات کسب‌وکار</Link>
                 {status && <form action={updateReport} className={styles.actions}>
                   <input type="hidden" name="id" value={report.id} />
                   <input type="hidden" name="previous" value={status} />

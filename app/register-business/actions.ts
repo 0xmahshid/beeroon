@@ -3,36 +3,32 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient, hasSupabaseConfiguration } from "@/lib/supabase-server";
-import { getOwnedBusinessDraft, OwnedBusinessError, submitOwnedBusiness } from "@/lib/owned-business.server";
+import { getOwnedBusinessDraft, getOwnedBusinessEdit, OwnedBusinessError, submitOwnedBusiness, submitOwnedBusinessEdit } from "@/lib/owned-business.server";
+import type { BusinessSubmissionInput } from "@/lib/owned-business";
 import { checkRateLimit, isValidUuid } from "@/lib/rate-limit";
 import { validateRegistration } from "@/lib/registration";
 import {
   buildRegistrationInput, emptyRegistrationState, readRegistrationDraft, readRegistrationValues,
-  registrationPagePath, storeRegistrationDraft, validateRegistrationStep,
+  registrationFormUrl, storeRegistrationDraft, validateRegistrationStep,
   type RegistrationActionMode, type RegistrationFormState,
 } from "@/lib/registration-action";
-import { notifyAdminOfBusiness } from "@/lib/telegram-moderation";
+import { notifyAdminOfBusiness, notifyAdminOfBusinessEdit } from "@/lib/telegram-moderation";
 
 const errors = {
   "invalid-input": "اطلاعات برای ثبت کافی نیست. شهر، دسته و راه تماس رو بررسی کن.",
   "not-authenticated": "برای ادامه دوباره وارد حسابت شو.",
   "retry-unavailable": "این درخواست دیگه قابل ارسال نیست. وضعیت تازه رو در حسابت ببین.",
+  "edit-unavailable": "پروفایل برای ویرایش در دسترس نیست.",
+  "edit-pending": "تغییرات قبلی در حال بررسیه.",
+  "edit-stale": "در این مدت اطلاعات صفحه به‌روز شده. تغییراتت رو از نسخهٔ تازه وارد کن.",
   "too-many": "تعداد درخواست‌ها زیاد شد. یک دقیقه صبر کن و دوباره تلاش کن.",
   unavailable: "ارتباط برقرار نشد. چند لحظه دیگه دوباره تلاش کن.",
 };
 const imageMimes = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as const;
 const imageError = "یک عکس JPG، PNG یا WebP تا ۳ مگابایت انتخاب کن یا بدون عکس ادامه بده.";
 
-export async function readRegistrationFormState(mode: RegistrationActionMode, userId: string, retryId?: string | null) {
-  return await readRegistrationDraft({ mode, userId, retryId: retryId ?? null }) ?? emptyRegistrationState();
-}
-
-function registrationUrl(mode: RegistrationActionMode, citySlug: string, retryId: string | null) {
-  const path = registrationPagePath(mode);
-  const search = new URLSearchParams();
-  if (/^[a-z0-9-]{1,50}$/.test(citySlug)) search.set("city", citySlug);
-  if (retryId) search.set("retry", retryId);
-  return search.size ? path + "?" + search : path;
+export async function readRegistrationFormState(mode: RegistrationActionMode, userId: string, retryId?: string | null, editId?: string | null) {
+  return await readRegistrationDraft({ mode, userId, retryId: retryId ?? null, editId }) ?? emptyRegistrationState();
 }
 
 function matchesImage(bytes: Buffer, extension: string) {
@@ -58,29 +54,47 @@ async function uploadRegistrationPhoto(supabase: SupabaseClient, photo: File, ow
   return { url: "/api/business-image/" + path };
 }
 
-export async function submitRegistrationForm(mode: RegistrationActionMode, citySlug: string, retryId: string | null, form: FormData) {
+export async function submitRegistrationForm(mode: RegistrationActionMode, citySlug: string, retryId: string | null, editId: string | null, form: FormData) {
   "use server";
 
   if (mode !== "physical" && mode !== "online_shop") redirect("/register-business");
   if (!isValidUuid(retryId)) retryId = null;
-  const url = registrationUrl(mode, citySlug, retryId);
+  if (!isValidUuid(editId)) editId = null;
+  if (retryId && editId) redirect("/account?status=edit-unavailable#member-businesses");
+  const url = registrationFormUrl(mode, citySlug, retryId, editId);
   const signIn = "/account?" + new URLSearchParams({ next: url });
   if (!hasSupabaseConfiguration()) redirect(signIn);
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect(signIn);
 
-  const context = { mode, userId: user.id, retryId };
+  const context = { mode, userId: user.id, retryId, editId };
   const intent = form.get("intent");
-  if (intent === "new") {
+  if (intent === "new" && !editId) {
     await storeRegistrationDraft(context, null);
-    redirect(registrationUrl(mode, citySlug, null));
+    redirect(registrationFormUrl(mode, citySlug));
   }
 
-  const previous = await readRegistrationDraft(context);
+  const edit = editId ? await getOwnedBusinessEdit(supabase, user.id, editId, mode).catch(() => undefined) : null;
+  const editFlagUrl = (flag: "edit_stale" | "edit_error") => url + (url.includes("?") ? "&" : "?") + flag + "=1";
+  if (editId && edit === undefined) redirect(editFlagUrl("edit_error"));
+  if (editId && !edit) redirect("/account?status=edit-unavailable#member-businesses");
+  if (edit?.edit_review?.status === "pending") redirect(url);
+  async function resetStaleEdit(): Promise<never> {
+    await storeRegistrationDraft(context, null);
+    redirect(editFlagUrl("edit_stale"));
+  }
+  if (edit && (form.get("edit_baseline") !== (edit.published_at ?? ""))) await resetStaleEdit();
+
+  const storedState = await readRegistrationDraft(context);
+  const postedStep = form.get("form_step");
+  const staleState = edit && storedState && storedState.editPublishedAt !== edit.published_at;
+  if (staleState && postedStep !== "0") await resetStaleEdit();
+  const previous = staleState ? null : storedState;
   const postedId = form.get("request_id");
   const sameDraft = previous && previous.requestId === postedId ? previous : null;
   const state = sameDraft ?? emptyRegistrationState(isValidUuid(postedId) ? postedId : undefined);
+  if (edit) state.editPublishedAt = edit.published_at;
 
   async function saveAndReturn() {
     if (!await storeRegistrationDraft(context, state)) {
@@ -90,7 +104,6 @@ export async function submitRegistrationForm(mode: RegistrationActionMode, cityS
   }
 
   if (state.done) redirect(url);
-  const postedStep = form.get("form_step");
   if (postedStep !== String(state.step) || (previous && !sameDraft && previous.step > 0)) {
     // A different tab or an expired draft must not replay a later step or
     // overwrite the current screen with values from an older form.
@@ -138,13 +151,19 @@ export async function submitRegistrationForm(mode: RegistrationActionMode, cityS
     return saveAndReturn();
   }
 
+  let editQueued = false;
   try {
     const oldProfile = retryId ? await getOwnedBusinessDraft(supabase, user.id, retryId, mode) : null;
     const rawInput = buildRegistrationInput(values, mode, state.requestId, retryId, oldProfile?.image_url);
-    const input = validateRegistration(rawInput);
+    const input: BusinessSubmissionInput | null = validateRegistration(rawInput);
     if (!input) {
       state.error = errors["invalid-input"];
     } else {
+      if (edit) {
+        delete input.business.image_url;
+        if (edit.edit_review?.status === "rejected") input.business.image_url = edit.image_url ?? null;
+        if (form.get("remove_photo") === "yes") input.business.image_url = null;
+      }
       const photo = form.get("photo");
       if (photo instanceof File && photo.size > 0) {
         const uploaded = await uploadRegistrationPhoto(supabase, photo, user.id, state.requestId);
@@ -154,16 +173,28 @@ export async function submitRegistrationForm(mode: RegistrationActionMode, cityS
         }
         input.business.image_url = uploaded.url;
       }
-      const result = await submitOwnedBusiness(supabase, input);
+      const result = editId && edit
+        ? await submitOwnedBusinessEdit(supabase, input, editId, state.editPublishedAt)
+        : await submitOwnedBusiness(supabase, input);
       if (result.is_new && isValidUuid(result.business_id)) {
-        after(async () => { await notifyAdminOfBusiness(result.business_id); });
+        after(async () => {
+          if (editId) await notifyAdminOfBusinessEdit(result.business_id);
+          else await notifyAdminOfBusiness(result.business_id);
+        });
       }
+      editQueued = Boolean(editId);
       state.values = {};
       state.fieldErrors = {};
       state.done = true;
     }
   } catch (error) {
+    if (error instanceof OwnedBusinessError && error.code === "edit-stale") await resetStaleEdit();
+    if (error instanceof OwnedBusinessError && error.code === "edit-pending") redirect(url);
     state.error = error instanceof OwnedBusinessError ? errors[error.code] : errors.unavailable;
+  }
+  if (editQueued) {
+    await storeRegistrationDraft(context, null);
+    redirect("/account#member-businesses");
   }
   return saveAndReturn();
 }

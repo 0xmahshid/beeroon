@@ -5,22 +5,23 @@ import { clothingSuggestions, ridingSuggestions } from "@/lib/offerings";
 import OfferingsFields from "@/components/OfferingsFields";
 import { SOCIAL_NETWORKS, type SocialNetworkKey } from "@/lib/social";
 import type { Category, City, Subcategory } from "@/lib/types";
-import { readRegistrationFormState, submitRegistrationForm } from "@/app/register-business/actions";
+import { submitRegistrationForm } from "@/app/register-business/actions";
+import type { RegistrationFormState } from "@/lib/registration-action";
 import type { RegistrationMode } from "./RegisterBusinessPage";
 import { registrationClasses as styles } from "./registration-styles";
 import { BeeroonIcon } from "./BeeroonIcon";
 
-type RegistrationState = Awaited<ReturnType<typeof readRegistrationFormState>>;
 type Props = {
   mode: RegistrationMode;
   citySlug: string;
   cities: City[];
   categories: Category[];
   subcategories: Subcategory[];
-  state: RegistrationState;
+  state: RegistrationFormState;
   rejectionReason?: string | null;
   previousImage?: string | null;
   retryId?: string;
+  editId?: string;
 };
 
 const stages = ["معرفی", "راه ارتباط", "ارسال"];
@@ -68,11 +69,11 @@ function Choices({ name, legend, items, selected, error }: {
 }
 
 export default function RegistrationWizard({
-  mode, citySlug, cities, categories, subcategories, state, rejectionReason, previousImage, retryId,
+  mode, citySlug, cities, categories, subcategories, state, rejectionReason, previousImage, retryId, editId,
 }: Props) {
   const { step, values, fieldErrors, error, done, requestId } = state;
   const online = mode === "online_shop";
-  const action = submitRegistrationForm.bind(null, mode, citySlug, retryId ?? null);
+  const action = submitRegistrationForm.bind(null, mode, citySlug, retryId ?? null, editId ?? null);
   const data = values as Record<string, string | string[] | undefined>;
   const errors = fieldErrors as Record<string, string | undefined>;
   const text = (key: string) => typeof data[key] === "string" ? data[key] as string : "";
@@ -128,7 +129,7 @@ export default function RegistrationWizard({
 
   return (
     <div className="reg-wizard">
-      <ol className={styles.progress} aria-label="مرحله‌های ثبت کسب‌وکار">
+      <ol className={styles.progress} aria-label={editId ? "مرحله‌های ویرایش پروفایل" : "مرحله‌های ثبت کسب‌وکار"}>
         {stages.map((title, index) => (
           <li key={title} aria-current={index === step ? "step" : undefined} data-done={index < step}>
             <span aria-hidden>{index < step ? "✓" : numbers[index]}</span>{title}
@@ -139,6 +140,7 @@ export default function RegistrationWizard({
       <form className={styles.form} action={action} noValidate>
         <input type="hidden" name="request_id" value={requestId} />
         <input type="hidden" name="form_step" value={step} />
+        {editId && <input type="hidden" name="edit_baseline" value={state.editPublishedAt ?? ""} />}
         {hasErrors && <p className={styles.error} role="alert">{error || "موارد مشخص‌شده رو بررسی کن و دوباره بزن."}</p>}
         {step === 0 && (
           <section>
@@ -202,7 +204,7 @@ export default function RegistrationWizard({
             </div>
             <Choices name="installment_methods" legend="فروش اقساطی (اختیاری)" items={INSTALLMENT_OPTIONS} selected={installmentMethods} />
             <p className="reg-photo-hint">روش‌هایی که الان ارائه می‌کنی رو انتخاب کن تا در جست‌وجوی خرید قسطی و صفحهٔ کسب‌وکارت نمایش داده بشن.</p>
-            {!online && <OfferingsFields id="registration-offerings" selected={offerings} suggestions={suggestions} error={errors.offerings} />}
+            {(!online || editId) && <OfferingsFields id="registration-offerings" selected={offerings} suggestions={suggestions} error={errors.offerings} />}
             <details className={styles.details} open={online || Boolean(errors.neshan || errors.website_url || Object.keys(errors).some(key => key.startsWith("social_")))}>
               <summary>{online ? "پیج یا کانال سفارش" : "سایت، نقشه و شبکه‌های اجتماعی"}</summary>
               {online && <p>برای سفارش، سایت یا دست‌کم یکی از راه‌های ارتباطی زیر رو وارد کن.</p>}
@@ -255,17 +257,21 @@ export default function RegistrationWizard({
                 <input {...accessibility("photo")} aria-describedby={errors.photo ? fieldName("photo") + "-error" : "photo-hint"} type="file" accept="image/jpeg,image/png,image/webp" />
                 <p className="reg-photo-hint" id="photo-hint">JPG، PNG یا WebP تا ۳ مگابایت</p>
               </Field>
+              {editId && previousImage && <label className={styles.consent}>
+                <input type="checkbox" name="remove_photo" value="yes" /> حذف عکس فعلی
+              </label>}
             </div>
-            <p className={styles.hint}>با تأیید پشتیبانی، اطلاعات کسب‌وکارت در بیرون نمایش داده می‌شه.</p>
+            <p className={styles.hint}>{editId ? "تغییرات بعد از تأیید پشتیبانی روی صفحهٔ عمومی نمایش داده می‌شن." : "با تأیید پشتیبانی، اطلاعات کسب‌وکارت در بیرون نمایش داده می‌شه."}</p>
             <label className={styles.consent} htmlFor={fieldName("confirmation")}>
-              <input {...accessibility("confirmation")} type="checkbox" value="yes" />اطلاعات درسته و اجازهٔ انتشارش رو دارم.
+              <input {...accessibility("confirmation")} type="checkbox" value="yes" />
+              {editId ? "تغییرات درسته و اجازهٔ انتشارش رو دارم." : "مالک یا مدیر این کسب‌وکارم و اجازهٔ انتشار این اطلاعات درست رو دارم."}
             </label>
             {errors.confirmation && <p className="reg-field-error" id={fieldName("confirmation") + "-error"}>{errors.confirmation}</p>}
           </section>
         )}
         <div className={styles.actions}>
           <button type="submit" className={styles.primary} name="intent" value={step === 2 ? "submit" : "next"}>
-            {step === 2 ? "ارسال برای بررسی" : "مرحلهٔ بعد"} <BeeroonIcon name="left" />
+            {step === 2 ? editId ? "ارسال تغییرات برای بررسی" : "ارسال برای بررسی" : "مرحلهٔ بعد"} <BeeroonIcon name="left" />
           </button>
           {step > 0 && <button type="submit" className={styles.secondary} name="intent" value="back">قبلی</button>}
         </div>

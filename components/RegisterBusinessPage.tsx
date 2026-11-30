@@ -3,7 +3,8 @@ import { DEFAULT_CITY_SLUG } from "@/lib/cities";
 import { getCities, getDirectory } from "@/lib/data";
 import { mergeSocialLinks } from "@/lib/social";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { getOwnedBusinessDraft } from "@/lib/owned-business.server";
+import { getOwnedBusinessDraft, getOwnedBusinessEdit } from "@/lib/owned-business.server";
+import { emptyRegistrationState, registrationFormUrl } from "@/lib/registration-action";
 import { isValidUuid } from "@/lib/rate-limit";
 import { readRegistrationFormState } from "@/app/register-business/actions";
 import { BeeroonIcon } from "./BeeroonIcon";
@@ -11,20 +12,18 @@ import RegistrationWizard from "./RegistrationWizard";
 import { registrationClasses as styles, registrationStyles } from "./registration-styles";
 
 export type RegistrationMode = "physical" | "online_shop";
-export type RegistrationQuery = { city?: string; retry?: string; draft_error?: string };
+export type RegistrationQuery = { city?: string; retry?: string; edit?: string; draft_error?: string; edit_stale?: string; edit_error?: string };
 
 const copy = {
   physical: {
     title: "ثبت کسب‌وکار",
     intro: "آدرس و راه تماس رو وارد کن تا مردم شهرت راحت پیدات کنن.",
-    path: "/register-business",
     other: "/register-online-shop",
     switchText: "آنلاین‌شاپ دارم",
   },
   online_shop: {
     title: "ثبت آنلاین‌شاپ",
     intro: "بگو چی می‌فروشی و مشتری چطور می‌تونه سفارش بده.",
-    path: "/register-online-shop",
     other: "/register-business",
     switchText: "کسب‌وکار حضوری دارم",
   },
@@ -41,23 +40,36 @@ export default async function RegisterBusinessPage({
   mode: RegistrationMode;
   query: RegistrationQuery;
 }) {
-  const { title, intro, path, other, switchText } = copy[mode];
+  const { title, intro, other, switchText } = copy[mode];
   const citySlug = typeof query.city === "string" && /^[a-z0-9-]{1,50}$/.test(query.city) ? query.city : DEFAULT_CITY_SLUG;
   const retryId = isValidUuid(query.retry) ? query.retry : undefined;
-  const params = new URLSearchParams({ city: citySlug });
-  if (retryId) params.set("retry", retryId);
-  const thisPage = `${path}?${params}`;
+  const editId = isValidUuid(query.edit) ? query.edit : undefined;
+  const existing = Boolean(query.retry || query.edit);
+  const invalidTarget = Boolean((query.retry && !retryId) || (query.edit && !editId) || (retryId && editId));
+  const thisPage = registrationFormUrl(mode, citySlug, retryId, editId);
   const signIn = "/account?" + new URLSearchParams({ next: thisPage });
   const configured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
   const supabase = await createSupabaseServerClient();
   const user = configured ? (await supabase.auth.getUser()).data.user : null;
-  const state = user ? await readRegistrationFormState(mode, user.id, retryId ?? null) : null;
   let loadFailed = false;
-  const draft = user && retryId && !state?.done ? await getOwnedBusinessDraft(supabase, user.id, retryId, mode).catch(() => {
+  function couldNotLoad() {
     loadFailed = true;
     return null;
-  }) : null;
-  const directory = user && (!query.retry || draft) && !state?.done
+  }
+  const [initialState, edit] = user && !invalidTarget
+    ? await Promise.all([
+      readRegistrationFormState(mode, user.id, retryId, editId),
+      editId ? getOwnedBusinessEdit(supabase, user.id, editId, mode).catch(couldNotLoad) : null,
+    ])
+    : [null, null];
+  const retry = user && retryId && !invalidTarget && !initialState?.done
+    ? await getOwnedBusinessDraft(supabase, user.id, retryId, mode).catch(couldNotLoad)
+    : null;
+  const draft = edit ?? retry;
+  const editPending = edit?.edit_review?.status === "pending";
+  const staleDraft = Boolean(edit && initialState?.editPublishedAt !== undefined && initialState.editPublishedAt !== edit.published_at);
+  const state = staleDraft ? emptyRegistrationState() : initialState;
+  const directory = user && !invalidTarget && !editPending && (!existing || draft) && !state?.done
     ? await Promise.all([getCities(), getDirectory()])
     : null;
   const categories = directory?.[1].categories.filter(category => isValidUuid(category.id)) ?? [];
@@ -79,35 +91,53 @@ export default async function RegisterBusinessPage({
     ...(draft.shop ?? {}),
     ...Object.fromEntries(Object.entries(mergeSocialLinks(draft.social_links)).map(([key, value]) => ["social_" + key, value])),
   } : {};
+  const draftError = staleDraft || query.edit_stale === "1"
+    ? "در این مدت صفحه به‌روز شده. تغییراتت رو از همین نسخهٔ تازه وارد کن."
+    : query.edit_error === "1"
+      ? "وضعیت درخواست بارگذاری نشد. دوباره امتحان کن."
+      : query.draft_error === "1"
+        ? "پیش‌نویس ذخیره نشد. موارد اختیاری رو کوتاه‌تر کن و دوباره بزن."
+        : state?.error ?? null;
 
   return (
     <div className={styles.shell}>
       <style>{registrationStyles}</style>
       <div className={styles.body}>
         <div className={styles.navigation}>
-          <a href={retryId ? "/account" : "/"}>{retryId ? "‹ حساب من" : "‹ صفحهٔ اصلی"}</a>
-          {!retryId && <a href={`${other}?city=${citySlug}`}>{switchText} ←</a>}
+          <a href={existing ? "/account#member-businesses" : "/"}>{existing ? "‹ حساب من" : "‹ صفحهٔ اصلی"}</a>
+          {!existing && <a href={`${other}?city=${citySlug}`}>{switchText} ←</a>}
         </div>
         <header className={styles.intro}>
           <span className={styles.heroIcon} aria-hidden><BeeroonIcon name="store" /></span>
           <div>
-            <h1>{retryId ? "اصلاح اطلاعات" : title}</h1>
-            <p>{intro}</p>
+            <h1>{query.edit ? "ویرایش پروفایل" : query.retry ? "اصلاح اطلاعات" : title}</h1>
+            <p>{query.edit ? "تغییراتت رو برای بررسی بفرست. تا زمان تأیید پشتیبانی، صفحهٔ فعلی پابرجاست." : intro}</p>
           </div>
         </header>
-        {!user ? (
+        {invalidTarget ? (
+          <section className={styles.entry}>
+            <h2>این درخواست در دسترس نیست</h2>
+            <a href="/account#member-businesses" className={styles.primary}>حساب من <BeeroonIcon name="left" /></a>
+          </section>
+        ) : !user ? (
           <section className={styles.entry}>
             <h2>با حساب خودت شروع کن</h2>
-            <p>ثبت رایگانه. وضعیت بررسی رو همیشه می‌تونی در «حساب من» ببینی.</p>
+            <p>{editId ? "برای ویرایش پروفایل باید وارد حساب صاحب کسب‌وکار بشی." : "ثبت رایگانه. وضعیت بررسی رو همیشه می‌تونی در «حساب من» ببینی."}</p>
             <a href={signIn} className={styles.primary}>ورود یا ساخت حساب <BeeroonIcon name="left" /></a>
           </section>
-        ) : state?.done ? (
-          <RegistrationWizard mode={mode} citySlug={citySlug} cities={[]} categories={[]} subcategories={[]} state={state} />
-        ) : query.retry && !draft ? (
+        ) : editPending ? (
           <section className={styles.entry}>
-            <h2>{loadFailed ? "صفحه باز نشد" : "این درخواست آمادهٔ اصلاح نیست"}</h2>
-            <p>{loadFailed ? "از حسابت دوباره برای باز کردن درخواست تلاش کن." : "وضعیت تازهٔ درخواست‌ها رو در حسابت ببین."}</p>
-            <a href="/account" className={styles.primary}>حساب من <BeeroonIcon name="left" /></a>
+            <h2>تغییرات در حال بررسیه</h2>
+            <p>نتیجهٔ بررسی رو در «حساب من» می‌بینی.</p>
+            <a href="/account#member-businesses" className={styles.primary}>دیدن وضعیت <BeeroonIcon name="left" /></a>
+          </section>
+        ) : state?.done && !editId ? (
+          <RegistrationWizard mode={mode} citySlug={citySlug} cities={[]} categories={[]} subcategories={[]} state={state} />
+        ) : existing && !draft ? (
+          <section className={styles.entry}>
+            <h2>{loadFailed ? "صفحه باز نشد" : editId ? "این پروفایل برای ویرایش در دسترس نیست" : "این درخواست آمادهٔ اصلاح نیست"}</h2>
+            <p>{loadFailed ? "یک بار دیگه همین صفحه رو باز کن." : "وضعیت تازهٔ درخواست‌ها رو در حسابت ببین."}</p>
+            <a href={loadFailed ? thisPage : "/account#member-businesses"} className={styles.primary}>{loadFailed ? "تلاش دوباره" : "حساب من"} <BeeroonIcon name="left" /></a>
           </section>
         ) : state && directory && formReady ? (
           <RegistrationWizard
@@ -116,11 +146,11 @@ export default async function RegisterBusinessPage({
             cities={directory[0]}
             categories={categories}
             subcategories={directory[1].subcategories.filter(category => isValidUuid(category.id))}
-            state={{ ...state, values: { ...draftValues, ...state.values },
-              error: query.draft_error === "1" ? "پیش‌نویس ذخیره نشد. موارد اختیاری رو کوتاه‌تر کن و دوباره بزن." : state.error }}
+            state={{ ...state, values: { ...draftValues, ...state.values }, error: draftError, editPublishedAt: edit?.published_at }}
             previousImage={draft?.image_url}
-            rejectionReason={draft?.rejection_reason}
+            rejectionReason={edit ? edit.edit_review?.rejection_reason : retry?.rejection_reason}
             retryId={retryId}
+            editId={editId}
           />
         ) : (
           <section className={styles.entry}>

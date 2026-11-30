@@ -42,12 +42,11 @@ export default function Dashboard() {
     return () => { current = false; };
   }, [filter, limit, revision]);
 
-  async function change(row: DashboardBusiness, status: Business["status"] | "remove") {
-    if (working || (status === "remove" && !confirm("این کسب‌وکار برای همیشه حذف شود؟"))) return;
+  async function remove(row: DashboardBusiness) {
+    if (working || !confirm("این کسب‌وکار برای همیشه حذف شود؟")) return;
     setError("");
     setWorking(row.id);
-    const action = status === "remove" ? supabase.from("businesses").delete() : supabase.from("businesses").update({ status });
-    let target = action.eq("id", row.id);
+    let target = supabase.from("businesses").delete().eq("id", row.id);
     if (row.updated_at) target = target.eq("updated_at", row.updated_at);
     const result = await target.select("id").maybeSingle();
     if (result.error) setError("تغییر ذخیره نشد. دوباره تلاش کن.");
@@ -67,10 +66,10 @@ export default function Dashboard() {
   return (
     <div className={styles.shell}>
       <header className={styles.banner}>
-        <div><h1>مدیریت کسب‌وکارها</h1><p>درخواست‌ها رو بررسی کن و نتیجه رو ثبت کن.</p></div>
+        <div><h1>مدیریت کسب‌وکارها</h1><p>درخواست‌های ثبت و ویرایش در ربات بیرون بررسی می‌شن.</p></div>
         <div className={styles.actions}>
           <Link href="/admin/dashboard/reports">گزارش‌های کاربران</Link>
-          <Link href="/admin/dashboard/new" className={styles.primary}>افزودن کسب‌وکار</Link>
+          <a href="https://t.me/Beeroonbot" target="_blank" rel="noreferrer" className={styles.primary}>باز کردن ربات بیرون</a>
           <button type="button" onClick={logout}>خروج</button>
         </div>
       </header>
@@ -92,10 +91,8 @@ export default function Dashboard() {
               <p><span className={styles.state} data-status={business.status}>{statusLabel[business.status]}</span>{businessTypeLabel[business.business_type]}{business.address ? " · " + business.address : ""}</p>
             </div>
             <div className={styles.actions}>
-              {business.status !== "approved" && <button className={styles.approve} disabled={working !== null} onClick={() => void change(business, "approved")}>تأیید و انتشار</button>}
-              {business.status !== "rejected" && <button className={styles.reject} disabled={working !== null} onClick={() => void change(business, "rejected")}>رد درخواست</button>}
-              <Link href={"/admin/dashboard/edit/" + business.id}>دیدن و ویرایش</Link>
-              <button disabled={working !== null} onClick={() => void change(business, "remove")}>حذف</button>
+              <Link href={"/admin/dashboard/edit/" + business.id}>دیدن اطلاعات</Link>
+              <button disabled={working !== null} onClick={() => void remove(business)}>حذف</button>
             </div>
           </article>
         ))}
