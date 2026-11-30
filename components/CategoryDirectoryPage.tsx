@@ -1,8 +1,9 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import CategoryResults from "@/components/CategoryResults";
 import { DEFAULT_CITY_SLUG } from "@/lib/cities";
 import { getBusinesses, getCityBySlug, getDirectory } from "@/lib/data";
 import { getNeighborhoodBySlug } from "@/lib/neighborhoods";
+import { onlineShopsHref, ONLINE_SHOPS_SLUG } from "@/lib/online-shop-directory";
 
 type Selection = { slug: string; sub?: string };
 type Query = Record<string, string | string[] | undefined>;
@@ -17,12 +18,13 @@ export default async function CategoryDirectoryPage({ params, searchParams }: { 
   const subcategories = directory.subcategories.filter((item) => item.category_id === category.id);
   const selected = subcategories.find((item) => item.slug === sub);
   if (sub && !selected) notFound();
+  if (slug === ONLINE_SHOPS_SLUG) redirect(onlineShopsHref(city.slug, selected?.slug));
   const neighborhood = await getNeighborhoodBySlug(city.slug, selectedNeighborhood);
-  const businesses = await getBusinesses({ categorySlug: slug, subcategorySlug: sub, citySlug: city.slug, neighborhoodSlug: neighborhood?.slug });
+  const businesses = await getBusinesses({ businessType: "physical", categorySlug: slug, subcategorySlug: sub, citySlug: city.slug, neighborhoodSlug: neighborhood?.slug });
 
   return (
     <CategoryResults category={category} selected={selected} subcategories={subcategories} businesses={businesses} city={city} neighborhood={neighborhood}
-      query={{ type: Array.isArray(query.type) ? query.type.join(",") : query.type, price: Array.isArray(query.price) ? query.price.join(",") : query.price, sort: typeof query.sort === "string" ? query.sort : undefined, page: typeof query.page === "string" ? query.page : undefined }}
+      query={{ price: Array.isArray(query.price) ? query.price.join(",") : query.price, sort: typeof query.sort === "string" ? query.sort : undefined, page: typeof query.page === "string" ? query.page : undefined }}
     />
   );
 }

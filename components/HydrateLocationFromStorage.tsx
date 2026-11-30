@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ONLINE_SHOPS_PATH } from "@/lib/online-shop-directory";
 
 const LS_CITY = "beeroon:lastCity";
 const LS_NEIGHBORHOOD = "beeroon:lastNeighborhood";
@@ -30,7 +31,7 @@ export default function HydrateLocationFromStorage() {
 
       const params = new URLSearchParams(searchParams.toString());
       if (!hasCity && lastCity) params.set("city", lastCity);
-      if (!hasNeighborhood && lastNeighborhood) params.set("neighborhood", lastNeighborhood);
+      if (pathname !== ONLINE_SHOPS_PATH && !hasNeighborhood && lastNeighborhood) params.set("neighborhood", lastNeighborhood);
 
       const queryString = params.toString();
       if (queryString !== searchParams.toString()) {

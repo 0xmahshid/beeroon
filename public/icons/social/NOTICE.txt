@@ -1,0 +1,13 @@
+Instagram, Telegram, WhatsApp, TikTok, YouTube, LinkedIn, Facebook and X icons
+are from Font Awesome Free 6.7.2, copyright Fonticons, Inc. Their SVG fills use
+network colors. The artwork is licensed under Creative Commons Attribution 4.0.
+https://github.com/FortAwesome/Font-Awesome/tree/6.7.2/svgs/brands
+https://fontawesome.com/license/free
+https://creativecommons.org/licenses/by/4.0/
+
+First-party marks identify the corresponding links in the business profile.
+Bale: https://ble.ir/apple-touch-icon.png
+Eitaa: https://eitaa.com/favicon.svg
+Rubika: https://rubika.ir/logo (minimal app logo)
+Soroush Plus: https://web.splus.ir/favicon.svg
+Aparat: https://www.aparat.com/clover/shorts/icon-192x192.png

@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { BeeroonIcon } from "@/components/BeeroonIcon";
+import { onlineShopsHref } from "@/lib/online-shop-directory";
 
-export default function SiteNavigation({ query = "", active, children }: {
+export default function SiteNavigation({ query = "", city, active, children }: {
   query?: string;
-  active?: "directory" | "register" | "account";
+  city?: string;
+  active?: "directory" | "online" | "register" | "account";
   children?: ReactNode;
 }) {
   return (
@@ -16,7 +18,8 @@ export default function SiteNavigation({ query = "", active, children }: {
           <span>بیرون<span className="b-brand-dot" aria-hidden="true">.</span></span>
         </Link>
         <nav className="b-nav-links" aria-label="منوی اصلی">
-          <Link href={"/" + query + "#directory"} aria-current={active === "directory" ? "true" : undefined}>دسته‌ها</Link>
+          <Link href={"/" + query + "#directory"} aria-current={active === "directory" ? "true" : undefined}>جاهای حضوری</Link>
+          <Link href={onlineShopsHref(city)} aria-current={active === "online" ? "page" : undefined}>فروشگاه‌های آنلاین</Link>
           <Link href={"/register-business" + query} aria-current={active === "register" ? "page" : undefined}>
             <BeeroonIcon name="store" /><span>ثبت کسب‌وکار</span>
           </Link>

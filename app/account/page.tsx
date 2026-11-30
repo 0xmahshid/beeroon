@@ -3,9 +3,10 @@ import { redirect } from "next/navigation";
 import TelegramAccountLink from "@/components/TelegramAccountLink";
 import BusinessProfileShare from "@/components/BusinessProfileShare";
 import { businessProfilePath, businessProfileUrl } from "@/lib/business-profile-url";
-import { accountReturnPath, accountUrl } from "@/lib/account-routing";
+import { accountReturnPath, accountUrl, telegramConnectionPath } from "@/lib/account-routing";
 import { seedCities } from "@/lib/cities";
 import { listOwnedBusinesses } from "@/lib/owned-business.server";
+import { businessTelegramLinked } from "@/lib/telegram-account-link.server";
 import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supabase-server";
 import { telegramConfig } from "@/lib/telegram";
 import { hasPhoneSignInConfiguration } from "@/lib/phone-sign-in.server";
@@ -129,6 +130,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const next = accountReturnPath(query.next);
   if (next !== "/account" && !next.startsWith("/account?")) redirect(next);
   const records = await listOwnedBusinesses(supabase, user.id).catch(() => null);
+  const ownsBusinesses = Boolean(records?.length);
+  const linked = ownsBusinesses ? await businessTelegramLinked(user.id) : null;
   return (
     <section className="member-dashboard" aria-labelledby="member-title">
       <header className="member-dashboard-head">
@@ -142,7 +145,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       <Feedback status={query.status} />
       <div className="member-dashboard-actions">
         <Link href="/register-business" className="member-primary">ثبت کسب‌وکار حضوری</Link>
-        <Link href="/register-online-shop" className="member-secondary">ثبت فروشگاه آنلاین</Link>
+        <Link href="/register-online-shop" className="member-secondary">ثبت آنلاین‌شاپ</Link>
       </div>
 
       <section className="member-requests" aria-labelledby="member-businesses">
@@ -154,14 +157,18 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         </div>}
         {records?.map(({ businesses: business, rejection_reason: reason, edit_review: editReview }) => {
           const city = seedCities.find((item) => item.id === business.city_id)?.name;
-          const form = business.business_type === "online_shop" ? "/register-online-shop" : "/register-business";
+          const online = business.business_type === "online_shop";
+          const form = online ? "/register-online-shop" : "/register-business";
           return (
             <article key={business.id} className="member-card member-request">
               <div>
                 <h3>{business.name}</h3>
-                <p>{[city, business.business_type === "online_shop" ? "فروشگاه آنلاین" : "کسب‌وکار حضوری"].filter(Boolean).join(" · ")}</p>
+                <p>{[city, online ? "آنلاین‌شاپ" : "کسب‌وکار حضوری"].filter(Boolean).join(" · ")}</p>
               </div>
-              <span className={`member-badge member-badge--${business.status}`}>{labels[business.status]}</span>
+              <span className={`member-badge member-badge--${business.status}`}>{online && business.status === "pending" ? "در انتظار انتشار" : labels[business.status]}</span>
+              {online && business.status !== "approved" && <div className="member-profile-actions">
+                <Link href={`/account/online-shop-payment?business=${business.id}`} className="member-secondary">وضعیت پرداخت و انتشار</Link>
+              </div>}
               {business.status === "rejected" && <div className="member-review-note">
                 <strong>پیام پشتیبانی</strong>
                 <p>{reason || "اطلاعات را بررسی کن و بعد از اصلاح دوباره بفرست."}</p>
@@ -199,7 +206,13 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           );
         })}
       </section>
-      <TelegramAccountLink />
+      {ownsBusinesses && linked !== true ? (
+        <section className="member-card">
+          <h2>ربات تلگرام بیرون</h2>
+          <p>ربات رو وصل کن تا خبرهای بررسی، انتشار و گزارش‌های کسب‌وکارت رو بگیری.</p>
+          <Link className="member-secondary" href={telegramConnectionPath("/account")}>وصل کردن ربات تلگرام</Link>
+        </section>
+      ) : <TelegramAccountLink context={ownsBusinesses ? "business" : "account"} initialLinked={linked ?? undefined} />}
       {user.app_metadata.role !== "admin" && <section id="account-settings" className="member-card member-account-settings" aria-label="تنظیمات حساب">
         <details className="member-destructive" open={query.status === "account-confirm-needed" || query.status === "account-delete-failed"}>
           <summary>حذف حساب بیرون</summary>

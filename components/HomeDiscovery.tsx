@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import CategoryIcon from "@/components/CategoryIcon";
 import { BeeroonIcon } from "@/components/BeeroonIcon";
+import { onlineShopsHref } from "@/lib/online-shop-directory";
 import type { City } from "@/lib/types";
 
 const shortcuts = [
@@ -16,7 +17,7 @@ const shortcuts = [
   { slug: "education", label: "کلاس و آموزش", tone: "lavender" },
   { slug: "technical", label: "تعمیرات", tone: "peach" },
   { slug: "automotive", label: "خدمات خودرو", tone: "yellow" },
-  { slug: "online-shops", label: "فروشگاه آنلاین", tone: "mint" },
+  { slug: "family", label: "کودک و خانواده", tone: "mint" },
 ] as const;
 
 const suggestions = ["لباس بچگانه", "شلوار سوارکاری", "کافه"];
@@ -54,7 +55,7 @@ export default function HomeDiscovery({ cities, city, neighborhood, categorySlug
               سلام، به بیرون خوش اومدی!
             </p>
             <h1 id="home-heading">قبل از بیرون رفتن،{" "}<br /><span>بیرون رو چک کن</span></h1>
-            <p className="b-hero-description">شهرت رو انتخاب کن و کافه، فروشگاه یا خدمتی که می‌خوای پیدا کن.</p>
+            <p className="b-hero-description">شهرت رو انتخاب کن و کافه، فروشگاه یا خدمات حضوری پیدا کن.</p>
             <form action="/search" method="get" role="search" className="b-hero-search">
               <div className="b-hero-field b-hero-city">
                 <label htmlFor="home-city">شهر</label>
@@ -94,9 +95,9 @@ export default function HomeDiscovery({ cities, city, neighborhood, categorySlug
 
       <section id="directory" className="b-wrap b-home-section" aria-labelledby="directory-heading">
         <div className="b-section-head">
-          <h2 id="directory-heading">از دسته‌ها شروع کن</h2>
+          <h2 id="directory-heading">جاهای حضوری</h2>
           <Link href={"/search?" + place} className="b-section-link">
-            همه دسته‌ها <BeeroonIcon name="left" />
+            همهٔ جاها <BeeroonIcon name="left" />
           </Link>
         </div>
         <ul className="b-shortcuts">
@@ -109,6 +110,17 @@ export default function HomeDiscovery({ cities, city, neighborhood, categorySlug
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="b-wrap b-home-section" aria-labelledby="online-heading">
+        <Link className="b-online-entry" href={onlineShopsHref(selectedCity)}>
+          <span className="b-online-entry-icon"><CategoryIcon slug="online-shops" /></span>
+          <div>
+            <h2 id="online-heading">فروشگاه‌های آنلاین</h2>
+            <p>با انتخاب شهر و نوع محصول، فروشگاه آنلاین پیدا کن.</p>
+          </div>
+          <span className="b-online-entry-arrow" aria-hidden="true"><BeeroonIcon name="left" /></span>
+        </Link>
       </section>
     </>
   );

@@ -4,6 +4,9 @@ import { getCities, getDirectory } from "@/lib/data";
 import { mergeSocialLinks } from "@/lib/social";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getOwnedBusinessDraft, getOwnedBusinessEdit } from "@/lib/owned-business.server";
+import { businessTelegramLinked } from "@/lib/telegram-account-link.server";
+import { accountUrl, telegramConnectionPath } from "@/lib/account-routing";
+import { ONLINE_LISTING_FEE_TOMAN } from "@/lib/online-listing-payments";
 import { emptyRegistrationState, registrationFormUrl } from "@/lib/registration-action";
 import { isValidUuid } from "@/lib/rate-limit";
 import { readRegistrationFormState } from "@/app/register-business/actions";
@@ -14,6 +17,8 @@ import { registrationClasses as styles, registrationStyles } from "./registratio
 export type RegistrationMode = "physical" | "online_shop";
 export type RegistrationQuery = { city?: string; retry?: string; edit?: string; draft_error?: string; edit_stale?: string; edit_error?: string };
 
+const onlineFee = new Intl.NumberFormat("fa-IR").format(ONLINE_LISTING_FEE_TOMAN);
+
 const copy = {
   physical: {
     title: "ثبت کسب‌وکار",
@@ -23,7 +28,7 @@ const copy = {
   },
   online_shop: {
     title: "ثبت آنلاین‌شاپ",
-    intro: "بگو چی می‌فروشی و مشتری چطور می‌تونه سفارش بده.",
+    intro: `بگو چی می‌فروشی تا مردم شهرت راحت پیدات کنن. انتشار دائمی با یک‌بار پرداخت حدود ${onlineFee} تومان و تأیید پشتیبانی انجام می‌شه.`,
     other: "/register-business",
     switchText: "کسب‌وکار حضوری دارم",
   },
@@ -47,33 +52,39 @@ export default async function RegisterBusinessPage({
   const existing = Boolean(query.retry || query.edit);
   const invalidTarget = Boolean((query.retry && !retryId) || (query.edit && !editId) || (retryId && editId));
   const thisPage = registrationFormUrl(mode, citySlug, retryId, editId);
-  const signIn = "/account?" + new URLSearchParams({ next: thisPage });
+  const signIn = accountUrl("login", thisPage);
+  const connectionPage = telegramConnectionPath(thisPage);
   const configured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
   const supabase = await createSupabaseServerClient();
   const user = configured ? (await supabase.auth.getUser()).data.user : null;
+  const linked = user && !invalidTarget ? await businessTelegramLinked(user.id) : null;
   let loadFailed = false;
   function couldNotLoad() {
     loadFailed = true;
     return null;
   }
-  const [initialState, edit] = user && !invalidTarget
+  const [initialState, edit] = user && linked
     ? await Promise.all([
       readRegistrationFormState(mode, user.id, retryId, editId),
       editId ? getOwnedBusinessEdit(supabase, user.id, editId, mode).catch(couldNotLoad) : null,
     ])
     : [null, null];
-  const retry = user && retryId && !invalidTarget && !initialState?.done
+  const retry = user && linked && retryId && !initialState?.done
     ? await getOwnedBusinessDraft(supabase, user.id, retryId, mode).catch(couldNotLoad)
     : null;
   const draft = edit ?? retry;
   const editPending = edit?.edit_review?.status === "pending";
   const staleDraft = Boolean(edit && initialState?.editPublishedAt !== undefined && initialState.editPublishedAt !== edit.published_at);
   const state = staleDraft ? emptyRegistrationState() : initialState;
-  const directory = user && !invalidTarget && !editPending && (!existing || draft) && !state?.done
+  const directory = linked && !editPending && (!existing || draft) && !state?.done
     ? await Promise.all([getCities(), getDirectory()])
     : null;
   const categories = directory?.[1].categories.filter(category => isValidUuid(category.id)) ?? [];
-  const formReady = categories.some(category => mode === "online_shop" ? category.slug === "online-shops" : category.slug !== "online-shops");
+  const subcategories = directory?.[1].subcategories.filter(category => isValidUuid(category.id)) ?? [];
+  const onlineCategory = categories.find(category => category.slug === "online-shops");
+  const formReady = mode === "online_shop"
+    ? onlineCategory && subcategories.some(category => category.category_id === onlineCategory.id)
+    : categories.some(category => category.slug !== "online-shops");
   const draftValues = draft ? {
     name: draft.name,
     city_id: draft.city_id,
@@ -122,8 +133,18 @@ export default async function RegisterBusinessPage({
         ) : !user ? (
           <section className={styles.entry}>
             <h2>با حساب خودت شروع کن</h2>
-            <p>{editId ? "برای ویرایش پروفایل باید وارد حساب صاحب کسب‌وکار بشی." : "ثبت رایگانه. وضعیت بررسی رو همیشه می‌تونی در «حساب من» ببینی."}</p>
+            <p>{editId ? "برای ویرایش پروفایل باید وارد حساب صاحب کسب‌وکار بشی."
+              : mode === "physical" ? "ثبت رایگانه. وضعیت بررسی رو در «حساب من» می‌بینی."
+                : "برای ثبت آنلاین‌شاپ وارد شو. وضعیت پرداخت و انتشار رو در «حساب من» می‌بینی."}</p>
             <a href={signIn} className={styles.primary}>ورود یا ساخت حساب <BeeroonIcon name="left" /></a>
+          </section>
+        ) : !linked ? (
+          <section className={styles.entry}>
+            <h2>{linked === null ? "اتصال ربات بررسی نشد" : "اول ربات تلگرام رو وصل کن"}</h2>
+            <p>{linked === null ? "همین صفحه رو دوباره باز کن تا وضعیت اتصال بررسی بشه." : "برای ثبت و ویرایش کسب‌وکار، ربات رو به همین حساب وصل کن. پیام‌های بررسی و انتشار در گفت‌وگوی خصوصی با ربات میاد."}</p>
+            <a href={linked === null ? thisPage : connectionPage} className={styles.primary}>
+              {linked === null ? "تلاش دوباره" : "وصل کردن ربات تلگرام"} <BeeroonIcon name="left" />
+            </a>
           </section>
         ) : editPending ? (
           <section className={styles.entry}>
@@ -145,8 +166,8 @@ export default async function RegisterBusinessPage({
             citySlug={citySlug}
             cities={directory[0]}
             categories={categories}
-            subcategories={directory[1].subcategories.filter(category => isValidUuid(category.id))}
-            state={{ ...state, values: { ...draftValues, ...state.values }, error: draftError, editPublishedAt: edit?.published_at }}
+            subcategories={subcategories}
+            state={{ ...state, values: { ...draftValues, ...state.values, ...(mode === "online_shop" && edit ? { city_id: edit.city_id } : {}) }, error: draftError, editPublishedAt: edit?.published_at }}
             previousImage={draft?.image_url}
             rejectionReason={edit ? edit.edit_review?.rejection_reason : retry?.rejection_reason}
             retryId={retryId}

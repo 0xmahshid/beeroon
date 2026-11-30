@@ -62,3 +62,66 @@ describe("location and quality ranking", () => {
     }
   });
 });
+
+describe("online shop directory", () => {
+  it("keeps listings in their chosen city and mode, and pins only matching products", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00Z"));
+    vi.doMock("../lib/seed", async (load) => {
+      const original = await load<typeof import("../lib/seed")>();
+      const online = original.seedCategories.find(({ slug }) => slug === "online-shops")!;
+      const clothing = original.seedSubcategories.find(({ slug }) => slug === "online-fashion")!;
+      const makeup = original.seedSubcategories.find(({ slug }) => slug === "online-cosmetics")!;
+      const base = {
+        ...original.seedBusinesses[0],
+        category_id: online.id,
+        subcategory_id: clothing.id,
+        business_type: "online_shop",
+        city_id: "mashhad",
+        name: "بوتیک",
+      } as const;
+      const futurePin = { pinned_until: "2026-12-01T12:00Z" };
+      const legacy = {
+        business_id: "legacy", specialty_category: "لباس بچه", sales_type: "retail", shipping_area: "مشهد",
+        website_url: null, shipping_methods: [], payment_methods: [], created_at: "", updated_at: "",
+      } as const;
+      return {
+        ...original,
+        seedBusinesses: [
+          { ...base, id: "structured", offerings: ["لباس زنانه"] },
+          { ...base, id: "legacy", subcategory_id: null, online_shop_details: { ...legacy, specialty_category: "پوشاک زنانه" } },
+          { ...base, id: "legacy-kids", subcategory_id: null, online_shop_details: legacy },
+          { ...base, id: "active-pin", ...futurePin },
+          { ...base, id: "incorrect-category", subcategory_id: makeup.id, offerings: ["لباس زنانه"], ...futurePin },
+          { ...base, id: "wrong-city", city_id: "tehran", ...futurePin },
+          { ...base, id: "pending", status: "pending", ...futurePin },
+          { ...base, id: "physical", business_type: "physical", offerings: ["لباس زنانه"], website_url: "https://example.test/" },
+        ],
+      };
+    });
+
+    try {
+      const { getBusinesses } = await import("../lib/data");
+      const online = { citySlug: "mashhad", businessType: "online_shop", promotePins: true } as const;
+      const clothing = { ...online, categorySlug: "online-shops", subcategorySlug: "online-fashion" };
+      const browse = await getBusinesses(online);
+      expect(browse.map(({ id }) => id).sort()).toEqual(["active-pin", "incorrect-category", "legacy", "legacy-kids", "structured"]);
+      expect(browse.some(({ promoted }) => promoted)).toBe(false);
+
+      const filtered = await getBusinesses(clothing);
+      expect(filtered[0]).toMatchObject({ id: "active-pin", promoted: true });
+      expect(filtered.slice(1).map(({ id }) => id).sort()).toEqual(["legacy", "structured"]);
+      const search = await getBusinesses({ ...clothing, query: "لباس زنانه" });
+      expect(search.map(({ id }) => id)).toEqual(["structured", "legacy"]);
+      expect(search.some(({ promoted }) => promoted)).toBe(false);
+
+      const kids = await getBusinesses({ ...online, query: "لباس بچگانه" });
+      expect(kids.map(({ id }) => id)).toEqual(["legacy-kids"]);
+      const physical = await getBusinesses({ citySlug: "mashhad", businessType: "physical", query: "لباس زنانه", filters: { onlineOnly: true } });
+      expect(physical.map(({ id }) => id)).toEqual(["physical"]);
+    } finally {
+      vi.useRealTimers();
+      vi.doUnmock("../lib/seed");
+    }
+  });
+});

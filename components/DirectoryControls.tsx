@@ -8,6 +8,15 @@ export function locationParams(city: string, neighborhood?: string) {
   return params;
 }
 
+export function DirectoryModes({ active, physicalHref, onlineHref }: { active: "physical" | "online"; physicalHref: string; onlineHref: string }) {
+  return (
+    <nav className="directory-modes" aria-label="نوع کسب‌وکار">
+      <Link href={physicalHref} aria-current={active === "physical" ? "page" : undefined}>کسب‌وکارهای حضوری</Link>
+      <Link href={onlineHref} aria-current={active === "online" ? "page" : undefined}>فروشگاه‌های آنلاین</Link>
+    </nav>
+  );
+}
+
 export function DirectoryEmpty({ title, description, children }: { title: string; description: string; children?: ReactNode }) {
   return (
     <section className="directory-empty">

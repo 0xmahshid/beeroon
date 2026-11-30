@@ -10,7 +10,8 @@ import { mergeSocialLinks } from "@/lib/social";
 import type { Business, OnlineShopDetails } from "@/lib/types";
 
 type OwnedBusinessErrorCode = "invalid-input" | "not-authenticated" | "retry-unavailable" | "unavailable"
-  | "edit-unavailable" | "edit-pending" | "edit-stale";
+  | "edit-unavailable" | "edit-pending" | "edit-stale" | "telegram-required" | "online-city-fixed"
+  | "online-subcategory-required" | "storefront-in-use";
 
 export class OwnedBusinessError extends Error {
   constructor(readonly code: OwnedBusinessErrorCode) {
@@ -171,6 +172,10 @@ export async function submitOwnedBusiness(session: SupabaseClient, input: Busine
   if (data) return data;
   if (error?.message === "retry-unavailable") throw new OwnedBusinessError("retry-unavailable");
   if (error?.message === "not-authenticated") throw new OwnedBusinessError("not-authenticated");
+  if (error?.message === "telegram-required" || error?.message === "online-city-fixed" ||
+      error?.message === "online-subcategory-required" || error?.message === "storefront-in-use") {
+    throw new OwnedBusinessError(error.message);
+  }
   if (error?.code === "22023" || error?.code === "22P02") throw new OwnedBusinessError("invalid-input");
   throw new OwnedBusinessError("unavailable");
 }
@@ -201,6 +206,10 @@ export async function submitOwnedBusinessEdit(
     case "edit-pending":
     case "edit-stale":
     case "not-authenticated":
+    case "telegram-required":
+    case "online-city-fixed":
+    case "online-subcategory-required":
+    case "storefront-in-use":
       throw new OwnedBusinessError(error.message);
   }
   if (error?.code === "22023" || error?.code === "22P02") throw new OwnedBusinessError("invalid-input");

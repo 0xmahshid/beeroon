@@ -2,6 +2,7 @@ import { seedCities } from "./cities";
 import type { createSupabaseServiceClient } from "./supabase-service";
 import { type TelegramConfig, telegramCall, telegramMessage } from "./telegram";
 import { showCommercialQueue } from "./telegram-commercial";
+import { showOnlinePaymentQueue } from "./telegram-online-payment";
 
 type Service = NonNullable<ReturnType<typeof createSupabaseServiceClient>>;
 const labels = {
@@ -10,6 +11,7 @@ const labels = {
   "pending-edits": "ویرایش‌های در انتظار بررسی",
   consultations: "گو تو وایرال",
   pins: "درخواست‌های پین",
+  "online-payments": "فیش فروشگاه‌های آنلاین",
   published: "منتشرشده‌ها",
   rejected: "ردشده‌ها",
   "deleted-listings": "کسب‌وکارهای حذف‌شده",
@@ -43,6 +45,7 @@ const COMMANDS: Record<string, Section> = {
   "/edits": "pending-edits",
   "/go2viral": "consultations",
   "/pins": "pins",
+  "/onlinefees": "online-payments",
   "/published": "published",
   "/rejected": "rejected",
   "/deleted": "deleted-listings",
@@ -109,6 +112,7 @@ function showMenu(config: TelegramConfig) {
       keyboard: [
         [labels.pending, labels["pending-edits"]],
         [labels.consultations, labels.pins],
+        [labels["online-payments"]],
         [labels.published, labels.rejected],
         [labels["deleted-listings"]],
         [labels.accounts, labels["deleted-accounts"]],
@@ -127,7 +131,7 @@ function finishPage(config: TelegramConfig, section: Section, page: number, resu
   if (results.more && page < MAX_PAGE) buttons.push({ text: "صفحهٔ بعد", callback_data: `menu:${section}:${page + 1}` });
   const heading = `${labels[section]} · صفحهٔ ${numberFormat.format(page)}`;
   const message = results.failed
-    ? `${heading}\nارسال کارت ${numberFormat.format(results.failed)} درخواست پین انجام نشد. این درخواست‌ها در صف بررسی می‌مانند.`
+    ? `${heading}\nارسال کارت ${numberFormat.format(results.failed)} ${section === "pins" ? "درخواست پین" : "درخواست پرداخت"} انجام نشد. این درخواست‌ها در صف بررسی می‌مانند.`
     : results.count ? heading : `${heading}\nموردی در این صفحه وجود ندارد.`;
   const keyboard = buttons.length ? [buttons] : [];
   if (section === "pending" || section === "pending-edits") {
@@ -246,6 +250,7 @@ export async function showAdminView(
     case "pending-edits": results = await showPending(listingOffset, section); break;
     case "consultations":
     case "pins": results = await showCommercialQueue(supabase, config, section, listingOffset, ADMIN_LISTINGS_PAGE_SIZE); break;
+    case "online-payments": results = await showOnlinePaymentQueue(supabase, config, listingOffset, ADMIN_LISTINGS_PAGE_SIZE); break;
     case "published":
     case "rejected": results = await showListings(supabase, config, section, listingOffset); break;
     case "deleted-listings": results = await showDeletedListings(supabase, config, accountOffset); break;

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import BusinessCard from "@/components/BusinessCard";
-import { DirectoryEmpty, DirectoryPagination, directoryPage, locationParams } from "@/components/DirectoryControls";
+import { DirectoryEmpty, DirectoryModes, DirectoryPagination, directoryPage, locationParams } from "@/components/DirectoryControls";
 import DirectorySearchForm from "@/components/DirectorySearchForm";
 import EmitSearchEvents from "@/components/EmitSearchEvents";
 import SearchFilters from "@/components/SearchFilters";
@@ -9,6 +9,7 @@ import { DEFAULT_CITY_SLUG } from "@/lib/cities";
 import { getBusinesses, getCities, getDirectory } from "@/lib/data";
 import { getNeighborhoodBySlug } from "@/lib/neighborhoods";
 import { extractInstallmentSearch, installmentLabels } from "@/lib/installments";
+import { onlineShopsHref, ONLINE_SHOPS_SLUG } from "@/lib/online-shop-directory";
 import { parseFiltersFromUrl } from "@/lib/search-filters";
 import { relatedSearchCategories } from "@/lib/search-intent";
 import type { Business } from "@/lib/types";
@@ -33,10 +34,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const [{ categories, subcategories }, cities] = await Promise.all([getDirectory(), getCities()]);
   const city = cities.find((entry) => entry.slug === selectedCity) ?? cities.find((entry) => entry.slug === DEFAULT_CITY_SLUG) ?? cities[0];
   const neighborhood = await getNeighborhoodBySlug(city.slug, selectedNeighborhood);
-  const scope = { citySlug: city.slug, neighborhoodSlug: neighborhood?.slug, sortMode: filters.sort, filters };
+  const scope = { businessType: "physical" as const, citySlug: city.slug, neighborhoodSlug: neighborhood?.slug, sortMode: filters.sort, filters };
   const businesses = await getBusinesses({ ...scope, query: installmentSearch.term, promotePins: true });
   const page = directoryPage(businesses, urlParams.get("page") || undefined);
-  const related = businesses.length ? [] : relatedSearchCategories(installmentSearch.term, categories, subcategories);
+  const related = businesses.length ? [] : relatedSearchCategories(installmentSearch.term, categories, subcategories)
+    .filter(({ category }) => category !== ONLINE_SHOPS_SLUG);
   const inquiryTopic = related.find(({ category, specialty }) => category === "sport" && specialty === "equestrian-supplies");
   const inquiries = inquiryTopic
     ? (await getBusinesses({ ...scope, categorySlug: inquiryTopic.category, subcategorySlug: inquiryTopic.specialty })).slice(0, 3)
@@ -56,6 +58,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   else installmentToggle.set("installment", "any");
   const installmentProvider = filters.installment && filters.installment !== "any" ? installmentLabels([filters.installment])[0] : "";
   const browseHref = "/?" + place + "#directory";
+  const onlineHref = onlineShopsHref(city.slug, undefined, installmentSearch.term, filters.installment);
   const isFiltered = filters.openNow || filters.verifiedOnly || filters.hasPhone || filters.hasDirections || filters.inPersonOnly || filters.onlineOnly || Boolean(filters.installment);
 
   function card(business: Business) {
@@ -68,6 +71,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   return (
     <div className="directory-wrap">
       <EmitSearchEvents key={searchId} searchId={searchId} query={query || undefined} city={city.slug} neighborhood={neighborhood?.slug} resultsCount={businesses.length} />
+      <DirectoryModes active="physical" physicalHref={"/search?" + urlParams} onlineHref={onlineHref} />
       <section className="directory-hero directory-search-hero">
         <p className="directory-kicker"><span aria-hidden="true">●</span> {city.name}{neighborhood && "، " + neighborhood.name}</p>
         <h1>چی می‌خوای پیدا کنی؟</h1>
@@ -87,7 +91,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       </section>
 
       <div className="directory-section-head">
-        <h2>{query ? <>نتیجهٔ «<bdi>{query}</bdi>»</> : <>کسب‌وکارهای {city.name}</>}</h2>
+        <h2>{query ? <>نتیجهٔ حضوری برای «<bdi>{query}</bdi>»</> : <>کسب‌وکارهای حضوری {city.name}</>}</h2>
         <span>{businesses.length.toLocaleString("fa-IR")} نتیجه</span>
       </div>
       <SearchFilters key={urlParams.toString()} filters={filters} city={city.slug} neighborhood={neighborhood?.slug} query={installmentSearch.term} resetHref={"/search?" + filterReset} />
@@ -108,6 +112,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             {isFiltered && <Link href={"/search?" + filterReset} className="directory-button directory-primary">پاک کردن فیلترها</Link>}
             {neighborhood && !isFiltered && <Link href={"/search?" + new URLSearchParams({ city: city.slug, q: query })} className="directory-button directory-primary">جست‌وجو در کل شهر</Link>}
             {!related.length && <Link href={browseHref} className="directory-button">دیدن دسته‌ها</Link>}
+            <Link href={onlineHref} className="directory-button">جست‌وجو در فروشگاه‌های آنلاین</Link>
             {!query && !isFiltered && <Link href={"/register-business?" + place} className="directory-button">ثبت کسب‌وکار</Link>}
           </DirectoryEmpty>
           {inquiries.length > 0 && (

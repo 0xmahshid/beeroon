@@ -2,6 +2,7 @@ import { supabase } from "./supabase";
 import { seedBusinesses, seedCategories, seedSubcategories } from "./seed";
 import { seedCities, DEFAULT_CITY_SLUG } from "./cities";
 import { getNeighborhoodBySlug } from "./neighborhoods";
+import { legacyOnlineShopCategory, onlineShopDetails, ONLINE_SHOPS_SLUG } from "./online-shop-directory";
 import { matchBusinessSearch, prepareBusinessSearch, type SearchIntent } from "./search-intent";
 import { computeScore, promotePinnedBusinesses, sortBusinesses, type SortMode } from "./ranking";
 import { isOpenNow } from "./business-hours";
@@ -32,7 +33,7 @@ function buildMatchReason(
 
 function rankBusinesses(
   list: Business[],
-  params: { citySlug?: string; query?: string; sortMode?: SortMode; promotePins?: boolean },
+  params: { citySlug?: string; subcategorySlug?: string; query?: string; sortMode?: SortMode; promotePins?: boolean },
   categories: Category[],
   subcategories: Subcategory[],
   neighborhood: Neighborhood | null,
@@ -41,6 +42,8 @@ function rankBusinesses(
   if (search && !search.words.length) return [];
   const byCategory = new Map(categories.map((entry) => [entry.id, entry]));
   const bySubcategory = new Map(subcategories.map((entry) => [entry.id, entry]));
+  const onlineCategory = categories.find((entry) => entry.slug === ONLINE_SHOPS_SLUG);
+  const onlineCategories = new Map(subcategories.filter((entry) => entry.category_id === onlineCategory?.id).map((entry) => [entry.slug, entry]));
   const cityName = seedCities.find((city) => city.slug === params.citySlug)?.name;
   const locality = [cityName, neighborhood?.name].filter(Boolean).join(" ");
   const canMeasureDistance = neighborhood && (neighborhood.centerLat !== 0 || neighborhood.centerLng !== 0);
@@ -49,9 +52,12 @@ function rankBusinesses(
   function rank(allowTypo: boolean) {
     return list.flatMap((business) => {
       const category = byCategory.get(business.category_id);
-      const subcategory = business.subcategory_id ? bySubcategory.get(business.subcategory_id) : undefined;
+      const legacyCategory = legacyOnlineShopCategory(business);
+      const subcategory = business.subcategory_id ? bySubcategory.get(business.subcategory_id) : legacyCategory ? onlineCategories.get(legacyCategory) : undefined;
+      const shopProduct = business.business_type === "online_shop" ? onlineShopDetails(business)?.specialty_category : undefined;
+      const terms = shopProduct ? [...(business.search_terms ?? []), shopProduct] : business.search_terms;
       const match = search && matchBusinessSearch(search, {
-        name: business.name, category, subcategory, locality, terms: business.search_terms, offerings: business.offerings,
+        name: business.name, category, subcategory, locality, terms, offerings: business.offerings,
         address: business.address, summary: business.short_description,
       }, allowTypo);
       if (search && !match) return [];
@@ -87,7 +93,7 @@ function rankBusinesses(
   const ordered = sorted.map(({ tier, updatedAt, distanceKm: distance, ...business }) => ({
     ...business, distanceKm: distance === undefined ? undefined : Number(distance.toFixed(1)),
   }));
-  return params.promotePins && params.citySlug && search && exact.length > 0
+  return params.promotePins && params.citySlug && (search ? exact.length > 0 : Boolean(params.subcategorySlug))
     ? promotePinnedBusinesses(ordered, datedNow.getTime())
     : ordered;
 }
@@ -155,6 +161,7 @@ export type BusinessFilters = {
 };
 
 export async function getBusinesses(params: {
+  businessType?: Business["business_type"];
   categorySlug?: string;
   subcategorySlug?: string;
   citySlug?: string;
@@ -169,6 +176,7 @@ export async function getBusinesses(params: {
   const category = directory.categories.find((item) => item.slug === params.categorySlug);
   const subcategory = directory.subcategories.find((item) => item.category_id === category?.id && item.slug === params.subcategorySlug);
   if ((params.categorySlug && !category) || (params.subcategorySlug && !subcategory)) return [];
+  const includeLegacyOnlineProducts = params.businessType === "online_shop" && category?.slug === ONLINE_SHOPS_SLUG;
   let list: Business[];
 
   if (!configured) {
@@ -182,9 +190,15 @@ export async function getBusinesses(params: {
       let query = supabase.from("businesses").select("*, online_shop_details(*)").eq("status", "approved");
       // The supplemental taxonomy uses non-database IDs until a category is available on Supabase.
       if (category && seedCategories.some((seed) => seed.id === category.id)) break;
-      if (subcategory && subcategory.id.startsWith(subcategory.category_id + "-")) break;
+      const hasSupplementalSubcategory = subcategory?.id.startsWith(subcategory.category_id + "-");
+      if (hasSupplementalSubcategory && !includeLegacyOnlineProducts) break;
+      if (params.businessType) query = query.eq("business_type", params.businessType);
       if (category) query = query.eq("category_id", category.id);
-      if (subcategory) query = query.eq("subcategory_id", subcategory.id);
+      if (subcategory) {
+        if (hasSupplementalSubcategory) query = query.is("subcategory_id", null);
+        else if (includeLegacyOnlineProducts) query = query.or(`subcategory_id.eq.${subcategory.id},subcategory_id.is.null`);
+        else query = query.eq("subcategory_id", subcategory.id);
+      }
       if (city) query = query.eq("city_id", city.id);
       if (params.neighborhoodSlug) query = query.eq("neighborhood_slug", params.neighborhoodSlug);
       const installment = params.filters?.installment;
@@ -202,7 +216,9 @@ export async function getBusinesses(params: {
   }
 
   if (category) list = list.filter((business) => business.category_id === category.id);
-  if (subcategory) list = list.filter((business) => business.subcategory_id === subcategory.id);
+  if (params.businessType) list = list.filter((business) => business.business_type === params.businessType);
+  if (subcategory) list = list.filter((business) => business.subcategory_id === subcategory.id ||
+    (includeLegacyOnlineProducts && legacyOnlineShopCategory(business) === subcategory.slug));
   if (params.citySlug && !configured) {
     list = list.filter((business) => business.city_id === params.citySlug);
   }
@@ -219,7 +235,7 @@ export async function getBusinesses(params: {
     if (f.hasDirections && !b.neshan?.trim() && (b.lat == null || b.lng == null)) return false;
     if (f.inPersonOnly && !b.address?.trim()) return false;
     if (f.onlineOnly) {
-      const os = Array.isArray(b.online_shop_details) ? b.online_shop_details[0] : b.online_shop_details;
+      const os = onlineShopDetails(b);
       const hasOnlineSignal =
         !!os?.website_url ||
         !!b.website_url ||

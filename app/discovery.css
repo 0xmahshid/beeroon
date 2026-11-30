@@ -42,6 +42,12 @@
   margin-top: 10px;
 }
 
+.directory-modes { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 13px; }
+.directory-modes a { display: inline-flex; min-height: 44px; align-items: center; padding: 7px 13px; border: 1px solid #18375433; border-radius: 12px; background: white; font-size: .88rem; font-weight: 780; }
+.directory-modes a:hover { border-color: var(--b-ink); }
+.directory-modes a[aria-current] { border-color: var(--b-ink); background: var(--b-ink); color: white; }
+.directory-online-hero { background: #e4f2e6; }
+
 .directory-kicker {
   display: inline-flex;
   align-items: center;
@@ -76,6 +82,11 @@
   border-radius: 21px;
   background: white;
   box-shadow: 0 7px 26px #18375412;
+}
+
+.directory-online-search {
+  grid-template-columns: minmax(0, 1.5fr) minmax(115px, .7fr) minmax(155px, 1fr) auto;
+  max-width: 100%;
 }
 
 .directory-search label {
@@ -644,6 +655,8 @@
   .directory-wrap { width: calc(100% - 32px); padding-block-start: 22px; }
   .directory-hero { padding: 21px 17px; }
   .directory-search { grid-template-columns: minmax(0, 1fr) auto; gap: 9px; margin-top: 18px; }
+  .directory-online-search { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .directory-online-search .directory-button { grid-column: 1 / -1; }
   .directory-search-term { grid-column: 1 / -1; }
   .directory-search .directory-button { padding-inline: 12px; }
   .directory-grid, .profile-grid, .profile-hero.has-photo { grid-template-columns: 1fr; }
@@ -656,5 +669,6 @@
 @media (max-width: 365px) {
   .directory-wrap { width: calc(100% - 24px); }
   .directory-search { padding: 8px; }
+  .directory-online-search { grid-template-columns: minmax(0, 1fr); }
   .directory-card-actions .directory-button { font-size: .79rem; padding-inline: 7px; }
 }

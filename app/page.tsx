@@ -19,14 +19,14 @@ function makeQuery(city: string, neighborhood?: string) {
 async function LocalListings({ city, neighborhood, categories }: {
   city: City; neighborhood?: string; categories: Category[];
 }) {
-  const businesses = (await getBusinesses({ citySlug: city.slug, neighborhoodSlug: neighborhood })).slice(0, 3);
+  const businesses = (await getBusinesses({ businessType: "physical", citySlug: city.slug, neighborhoodSlug: neighborhood })).slice(0, 3);
   if (!businesses.length) return null;
 
   const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
   return (
     <section className="b-wrap b-home-section" aria-labelledby="local-heading">
       <div className="b-section-head">
-        <h2 id="local-heading">کسب‌وکارهای {city.name}</h2>
+        <h2 id="local-heading">کسب‌وکارهای حضوری {city.name}</h2>
         <Link href={"/search?" + makeQuery(city.slug, neighborhood)} className="b-section-link">
           نمایش همه <BeeroonIcon name="left" />
         </Link>

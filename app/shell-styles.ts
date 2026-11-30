@@ -40,8 +40,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--b-ink); box-shad
 ::selection { background: var(--b-gold); color: var(--b-ink); }
 
 .b-wrap { width: min(100%, var(--b-wide)); margin-inline: auto; padding-inline: var(--b-gutter); }
-.b-skip { position: fixed; z-index: 100; inset-block-start: 8px; inset-inline-start: 8px; padding: 10px 14px; transform: translateY(-130%); background: white; color: var(--b-ink); }
-.b-skip:focus { transform: none; }
+.b-skip { position: fixed; z-index: 100; inset-block-start: 8px; inset-inline-start: 8px; padding: 10px 14px; clip-path: inset(50%); background: white; color: var(--b-ink); }
+.b-skip:focus { clip-path: none; }
 :where(a, button, input, select, textarea, summary):focus-visible { outline: 3px solid #245cbc; outline-offset: 3px; }
 .b-header { border-block-end: 1px solid var(--b-line); background: var(--b-paper); }
 .b-nav { display: flex; justify-content: space-between; align-items: center; gap: 15px; min-height: 76px; }
@@ -77,7 +77,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--b-ink); box-shad
 .b-button-outline { border-color: var(--b-ink); background: transparent; color: var(--b-ink); }
 .b-button-outline:hover { background: rgb(255 255 255 / .55); }
 
-@media (max-width: 600px) {
+@media (max-width: 760px) {
   .b-nav { min-height: 66px; gap: 5px; }
   .b-brand { font-size: 25px; gap: 5px; }
   .b-brand-icon { width: 36px; height: 36px; border-radius: 10px; }
@@ -86,10 +86,11 @@ input:focus, textarea:focus, select:focus { border-color: var(--b-ink); box-shad
   .b-nav-links a svg { display: none; }
   .b-account-link svg { width: 15px; height: 15px; }
 }
-@media (max-width: 355px) {
-  .b-nav { padding-inline: 11px; gap: 7px; }
-  .b-nav-links a:first-child { display: none; }
-  .b-nav-links a, .b-account-link { padding-inline: 7px; }
-  .b-account-link svg { display: none; }
+@media (max-width: 500px) {
+  .b-nav { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding-block: 9px 5px; }
+  .b-brand { justify-self: start; }
+  .b-nav-links { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; width: 100%; }
+  .b-nav-links a { flex: 1; padding-inline: 5px; }
+  .b-account-link { min-height: 44px; }
 }
 `;

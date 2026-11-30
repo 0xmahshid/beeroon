@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { businessReportReasons, isBusinessReportReason } from "@/lib/business-reports";
 import { seedCities } from "@/lib/cities";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { drainTelegramOutbox } from "@/lib/telegram-outbox.server";
 import styles from "../../admin.module.css";
 
 const path = "/admin/dashboard/reports";
@@ -59,6 +61,9 @@ async function updateReport(form: FormData) {
   }
   const { data, error } = await supabase.from("business_reports").update({ status: next })
     .eq("id", id).eq("status", previous).select("id").maybeSingle();
+  if (!error && data && previous === "received" && next === "reviewed") {
+    after(async () => { await drainTelegramOutbox(); });
+  }
   redirect(reportsUrl(filter, page, error ? "error" : data ? "done" : "stale"));
 }
 
@@ -131,7 +136,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                   <input type="hidden" name="previous" value={status} />
                   <input type="hidden" name="filter" value={filter} />
                   <input type="hidden" name="page" value={page} />
-                  {status === "received" && <button type="submit" name="status" value="reviewed">ثبت بررسی</button>}
+                  {status === "received" && <button type="submit" name="status" value="reviewed">ثبت بررسی و خبر به صاحب کسب‌وکار</button>}
                   {status === "reviewed" && <button type="submit" name="status" value="resolved" className={styles.approve}>بستن گزارش</button>}
                   {status !== "received" && <button type="submit" name="status" value="received">بازگرداندن به جدید</button>}
                 </form>}

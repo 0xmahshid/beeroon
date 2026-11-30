@@ -32,6 +32,7 @@ export type RegistrationFormState = {
   done: boolean;
   requestId: string;
   editPublishedAt?: string | null;
+  completedBusinessId?: string;
 };
 
 type DraftContext = { mode: RegistrationActionMode; userId: string; retryId: string | null; editId?: string | null };
@@ -167,12 +168,13 @@ export function validateRegistrationStep(values: RegistrationFormValues, mode: R
     if ((values.name ?? "").length < 2) errors.name = "نام کسب‌وکارت رو بنویس.";
     if (!/^[a-z0-9][a-z0-9-]{0,45}$/.test(values.city_id ?? "")) errors.city_id = "یک شهر انتخاب کن.";
     if (!isValidUuid(values.category_id)) errors.category_id = "دستهٔ کسب‌وکارت رو انتخاب کن.";
+    if (online && !isValidUuid(values.subcategory_id)) errors.subcategory_id = "دستهٔ محصولات رو انتخاب کن.";
     if (online && (values.specialty_category ?? "").length < 2) errors.specialty_category = "بنویس چه چیزی می‌فروشی.";
     return errors;
   }
 
   if (!/^\d{8,15}$/.test(registrationPhone(values.phone ?? ""))) errors.phone = "شماره موبایل یا شماره با کد شهر رو بنویس.";
-  if (values.subcategory_id && !isValidUuid(values.subcategory_id)) errors.subcategory_id = "زمینهٔ کسب‌وکارت رو دوباره انتخاب کن.";
+  if (!online && values.subcategory_id && !isValidUuid(values.subcategory_id)) errors.subcategory_id = "زمینهٔ کسب‌وکارت رو دوباره انتخاب کن.";
   if (!online && (values.address ?? "").length < 4) errors.address = "نشانی کسب‌وکارت رو کامل بنویس.";
   const website = websiteLink(values.website_url ?? "");
   const map = websiteLink(values.neshan ?? "");

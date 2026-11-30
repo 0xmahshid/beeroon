@@ -59,7 +59,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="b-wrap b-footer-inner">
             <Link href="/" className="b-brand b-footer-brand">بیرون<span className="b-brand-dot" aria-hidden="true">.</span></Link>
             <div className="b-footer-links">
-              <Link href="/#directory">دسته‌ها</Link>
+              <Link href="/#directory">جاهای حضوری</Link>
+              <Link href="/online-shops">فروشگاه‌های آنلاین</Link>
               <Link href="/register-business">ثبت کسب‌وکار</Link>
               <Link href="/register-online-shop">ثبت فروشگاه آنلاین</Link>
               <Link href="/privacy">حریم خصوصی</Link>

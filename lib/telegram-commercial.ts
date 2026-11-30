@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import { businessProfileUrl } from "./business-profile-url";
-import { type TelegramConfig, telegramCall, telegramCallResult, telegramMessage } from "./telegram";
+import { type TelegramConfig, telegramMessage } from "./telegram";
 import { sendLinkedTelegramNotice, type TelegramDelivery, type TelegramOutboxEvent, type TelegramService } from "./telegram-delivery";
+import { closeCommercialCard, sendProtectedReceipt, type StoredReceipt } from "./telegram-receipt";
 
 type Consultation = {
   id: string;
@@ -14,19 +14,13 @@ type Consultation = {
   status: string;
 };
 
-type PinOrder = {
-  id: string;
+type PinOrder = StoredReceipt & {
   business_id: string | null;
-  owner_id: string | null;
   business_name: string;
   amount_toman: number;
   recipient_card: string;
   recipient_name: string;
   transaction_reference: string | null;
-  receipt_path?: string | null;
-  receipt_mime?: string | null;
-  receipt_bytes?: number | null;
-  receipt_sha256?: string | null;
   status: string;
   created_at: string;
   payable_until: string;
@@ -42,9 +36,6 @@ type CommercialDecision =
 const CONSULTATION_FIELDS = "id,owner_id,business_name,contact_name,contact_phone,package_name,notes,status";
 const PIN_FIELDS = "id,business_id,owner_id,business_name,amount_toman,recipient_card,recipient_name,transaction_reference,receipt_path,receipt_mime,receipt_bytes,receipt_sha256,status,created_at,payable_until,submitted_at,active_until,rejection_reason";
 const CALLBACK = /^(viral|pin):(a|r):([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/;
-const ID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/;
-const RECEIPT_LIMIT = 3 * 1024 * 1024;
-const RECEIPT_EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as const;
 const PIN_REJECTION_NOTE = "واریز برای پین تأیید نشد. در «حساب من» وضعیت درخواست را ببین و پیش از اقدام دوباره، مبلغ و تصویر رسیدت را بررسی کن.";
 const numberFormat = new Intl.NumberFormat("fa-IR");
 const dateFormat = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
@@ -85,30 +76,6 @@ function consultationCard(config: TelegramConfig, item: Consultation) {
   });
 }
 
-function matchesReceiptImage(bytes: Buffer, format: string) {
-  if (format === "jpg") return bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
-  if (format === "png") return bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
-  return bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
-}
-
-async function downloadReceipt(supabase: TelegramService, item: PinOrder) {
-  const { id, owner_id: ownerId, receipt_path: path, receipt_mime: mime, receipt_bytes: size, receipt_sha256: digest } = item;
-  if (!ownerId || !ID.test(ownerId) || !ID.test(id) || !mime || !Object.hasOwn(RECEIPT_EXTENSIONS, mime) ||
-      !size || !Number.isSafeInteger(size) || size < 1 || size > RECEIPT_LIMIT || !digest || !/^[a-f\d]{64}$/.test(digest)) return null;
-  const ext = RECEIPT_EXTENSIONS[mime as keyof typeof RECEIPT_EXTENSIONS];
-  const [storedOwner, storedOrder, name, ...extra] = path?.split("/") ?? [];
-  const [uploadId, storedExt, ...suffix] = name?.split(".") ?? [];
-  if (!path || storedOwner !== ownerId || storedOrder !== id || extra.length || suffix.length || !ID.test(uploadId) || storedExt !== ext) return null;
-  const { data, error } = await supabase.storage.from("business-pin-receipts").download(path);
-  if (error || !data || data.size !== size) return null;
-  const fetchedMime = data.type.split(";", 1)[0].toLowerCase();
-  if (fetchedMime && fetchedMime !== mime && fetchedMime !== "application/octet-stream") return null;
-  const body = await data.arrayBuffer();
-  const bytes = Buffer.from(body);
-  if (!matchesReceiptImage(bytes, ext) || createHash("sha256").update(bytes).digest("hex") !== digest) return null;
-  return { photo: new Blob([body], { type: mime }), filename: `receipt-${id.slice(0, 8)}.${ext}` };
-}
-
 async function pinCard(supabase: TelegramService, config: TelegramConfig, item: PinOrder) {
   const eligible = Boolean(item.owner_id && item.business_id);
   const cardSuffix = item.recipient_card?.replace(/\D/g, "").slice(-4);
@@ -134,21 +101,7 @@ async function pinCard(supabase: TelegramService, config: TelegramConfig, item: 
     protect_content: true,
     reply_markup: keyboard,
   });
-  const image = await downloadReceipt(supabase, item).catch(() => null);
-  if (!image) return false;
-  const upload = (key: "photo" | "document") => {
-    const form = new FormData();
-    form.set("chat_id", config.adminId);
-    form.set("caption", details);
-    form.set("protect_content", "true");
-    form.set("reply_markup", JSON.stringify(keyboard));
-    form.set(key, image.photo, image.filename);
-    return form;
-  };
-  const sent = await telegramCallResult(config, "sendPhoto", upload("photo"));
-  if (sent.ok || sent.status !== 400) return sent.ok;
-  // Telegram rejects photos with unusual dimensions even when the image file is valid.
-  return telegramCall(config, "sendDocument", upload("document"));
+  return sendProtectedReceipt(supabase, config, "business-pin-receipts", item, details, keyboard);
 }
 
 export async function showCommercialQueue(
@@ -169,12 +122,6 @@ export async function showCommercialQueue(
   const deliveries = await Promise.allSettled(rows.map((row) => pinCard(supabase, config, row as PinOrder)));
   const sent = deliveries.filter((delivery) => delivery.status === "fulfilled" && delivery.value).length;
   return { count: sent, failed: rows.length - sent, more: data.length > limit };
-}
-
-async function closeCommercialCard(config: TelegramConfig, messageId: number, text: string, hasMedia: boolean) {
-  const target = { chat_id: config.adminId, message_id: messageId, reply_markup: { inline_keyboard: [] } };
-  if (await telegramCall(config, hasMedia ? "editMessageCaption" : "editMessageText", { ...target, [hasMedia ? "caption" : "text"]: text })) return;
-  await telegramCall(config, "editMessageReplyMarkup", target);
 }
 
 export async function handleCommercialDecision(

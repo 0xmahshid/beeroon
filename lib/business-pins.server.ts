@@ -8,6 +8,7 @@ import {
   type BusinessPinReceiptMime,
 } from "@/lib/business-pins";
 import { isValidUuid } from "@/lib/rate-limit";
+import { ONLINE_LISTING_RECEIPT_BUCKET } from "@/lib/online-listing-payments";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
 import type { Business } from "@/lib/types";
 
@@ -122,15 +123,19 @@ export async function drainBusinessPinReceiptCleanup(): Promise<boolean> {
     const { error: sweepError } = await service.rpc("queue_stale_business_pin_receipts", { p_limit: 25 });
     if (sweepError) return false;
     const cutoff = new Date().toISOString();
-    const { data, error } = await service.from("business_pin_receipt_cleanup").select("path")
+    const { data, error } = await service.from("business_pin_receipt_cleanup").select("path,bucket_id")
       .lte("not_before", cutoff).order("not_before").limit(25);
     if (error) return false;
     if (!data?.length) return true;
-    const paths = data.map(({ path }) => path as string);
-    const { error: removeError } = await service.storage.from(BUSINESS_PIN_RECEIPT_BUCKET).remove(paths);
-    if (removeError) return false;
-    const { error: queueError } = await service.rpc("complete_business_pin_receipt_cleanup", { p_paths: paths, p_cutoff: cutoff });
-    return queueError === null;
+    const results = await Promise.all([BUSINESS_PIN_RECEIPT_BUCKET, ONLINE_LISTING_RECEIPT_BUCKET].map(async (bucket) => {
+      const paths = data.filter((item) => item.bucket_id === bucket).map(({ path }) => path as string);
+      if (!paths.length) return true;
+      const { error: removeError } = await service.storage.from(bucket).remove(paths);
+      if (removeError) return false;
+      const { error: queueError } = await service.rpc("complete_business_pin_receipt_cleanup", { p_paths: paths, p_cutoff: cutoff });
+      return queueError === null;
+    }));
+    return results.every(Boolean);
   } catch {
     return false;
   }

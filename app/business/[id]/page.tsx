@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import BusinessProfileShare from "@/components/BusinessProfileShare";
 import CategoryIcon from "@/components/CategoryIcon";
 import EmitViewBusiness from "@/components/EmitViewBusiness";
 import ReportForm from "@/components/ReportForm";
-import { getBusinessById, getCityBySlug, getDirectory } from "@/lib/data";
+import { getBusinessById, getCities, getCityBySlug, getDirectory } from "@/lib/data";
 import { isValidUuid } from "@/lib/analytics";
 import { businessMapUrl, phoneHref, safeWebUrl } from "@/lib/business-contact";
 import { getBusinessImageUrl } from "@/lib/business-images";
@@ -15,13 +16,23 @@ import { locationParams } from "@/components/DirectoryControls";
 import type { Business } from "@/lib/types";
 import { getNeighborhoodBySlug } from "@/lib/neighborhoods";
 import { installmentLabels, isInstallmentMethod } from "@/lib/installments";
-import { mergeSocialLinks, SOCIAL_NETWORKS, socialUrl } from "@/lib/social";
+import { onlineShopDetails, onlineShopsHref, ONLINE_SHOPS_SLUG } from "@/lib/online-shop-directory";
+import { mergeSocialLinks, SOCIAL_NETWORKS, socialUrl, type SocialNetworkKey } from "@/lib/social";
 import { normalizeDisplay } from "@/lib/persian";
+import { PAYMENT_OPTIONS, SHIPPING_OPTIONS } from "@/lib/registration";
 import SocialIcon from "@/components/SocialIcon";
 import "./profile-links.css";
 
 type PageParams = Promise<{ id: string }>;
 type PageSearchParams = Promise<Record<string, string | string[] | undefined>>;
+type ContactType = SocialNetworkKey | "website" | "phone" | "map";
+type Contact = { key: ContactType; label: string; href: string; detail?: string };
+const salesLabels = { retail: "خرده‌فروشی", wholesale: "عمده‌فروشی", both: "خرده‌فروشی و عمده‌فروشی" };
+
+function displayImage(business: Business) {
+  const image = getBusinessImageUrl(business.image_url, business.social_links)?.trim();
+  return image && /^\/(?!\/)/.test(image) && !/[\\\u0000-\u0020]/u.test(image) ? image : safeWebUrl(image);
+}
 
 export async function generateMetadata({
   params,
@@ -58,8 +69,7 @@ export async function generateMetadata({
   const description = descParts.join(" · ").slice(0, 200);
 
   const canonical = businessProfileUrl(business.id);
-  const photo = getBusinessImageUrl(business.image_url, business.social_links);
-  const ogImage = safeWebUrl(photo) || new URL(photo && /^\/(?![/\\])/.test(photo) ? photo : "/city/beeroon-social.jpg", canonical).href;
+  const ogImage = new URL(displayImage(business) || "/city/beeroon-social.jpg", canonical).href;
 
   return {
     title,
@@ -89,13 +99,44 @@ export async function generateMetadata({
   };
 }
 
-function WebsiteIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>;
+const profileIcons = {
+  map: <><path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12Z" /><circle cx="12" cy="9" r="2.4" /></>,
+  phone: <path d="M4.6 4h3.2l2 4.7-2 1.6a13 13 0 0 0 5.9 5.9l1.6-2 4.7 2v3.2a1.6 1.6 0 0 1-1.6 1.6A15.4 15.4 0 0 1 3 5.6 1.6 1.6 0 0 1 4.6 4Z" />,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></>,
+  website: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
+  external: <path d="M8 16 17 7M8 7h9v9" />,
+  back: <path d="M4.5 12h15m-6-6 6 6-6 6" />,
+  contact: <path d="M19 11a7 7 0 0 1-7 7H5l1.2-3.1A7 7 0 1 1 19 11ZM9 11h6" />,
+  package: <><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Z"/><path d="m3 7 9 4 9-4m-9 4v10m-4.5-16 9 4"/></>,
+  wallet: <><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18m-14 4h3"/></>,
+  share: <><path d="M8 11H5v9h14v-9h-3M12 15V4m-4 4 4-4 4 4" /></>,
+  check: <path d="m5 12 4 4L19 6" />,
+};
+
+function ProfileIcon({ name }: { name: keyof typeof profileIcons }) {
+  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{profileIcons[name]}</svg>;
 }
 
-function InfoIcon({ type }: { type: "pin" | "phone" | "clock" }) {
-  const content = type === "pin" ? <><path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12Z" /><circle cx="12" cy="9" r="2.4" /></> : type === "phone" ? <path d="M4 4h4l2 5-2.5 1.5a12 12 0 0 0 6 6L15 14l5 2v4a2 2 0 0 1-2 2C9.5 22 2 14.5 2 6a2 2 0 0 1 2-2Z" /> : <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></>;
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{content}</svg>;
+function ContactMark({ type }: { type: ContactType }) {
+  return (
+    <span className="place-profile-contact-icon" data-contact={type}>
+      {type === "website" || type === "phone" || type === "map" ? <ProfileIcon name={type} /> : <SocialIcon network={type} />}
+    </span>
+  );
+}
+
+function ContactAction({ item, primary = false, children }: { item: Contact; primary?: boolean; children?: ReactNode }) {
+  const external = item.key !== "phone";
+  return <a className={`place-profile-action${primary ? " is-primary" : ""}`} href={item.href}
+    target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined}>
+    <ContactMark type={item.key} />{children || item.label}
+  </a>;
+}
+
+function methodNames(values: string[] | null | undefined, options: readonly (readonly [string, string])[]) {
+  const names = (values ?? []).flatMap((value) => typeof value === "string" && value.trim()
+    ? [options.find(([key]) => key === value)?.[1] ?? value.trim()] : []);
+  return [...new Set(names)].join("، ");
 }
 
 function buildLdJson(
@@ -107,14 +148,15 @@ function buildLdJson(
   socialUrls: string[],
 ) {
   const address = business.address?.trim() ? normalizeDisplay(business.address) : undefined;
-  const phone = business.phone?.trim() || undefined;
+  const phone = phoneHref(business.phone)?.slice("tel:".length);
   const openingHours = business.hours?.trim() || undefined;
-  const image = business.image_url || undefined;
-  const sameAs = website ? [website, ...socialUrls] : socialUrls;
+  const source = displayImage(business);
+  const image = source ? new URL(source, profileUrl).href : undefined;
+  const sameAs = [...new Set(website ? [website, ...socialUrls] : socialUrls)];
 
   return {
     "@context": "https://schema.org",
-    "@type": "LocalBusiness",
+    "@type": business.business_type === "online_shop" ? "OnlineStore" : "LocalBusiness",
     name: business.name,
     image,
     url: profileUrl,
@@ -154,143 +196,172 @@ export default async function BusinessPage({ params, searchParams }: { params: P
   const category = directory.categories.find((item) => item.id === business.category_id);
   const subcategory = directory.subcategories.find((item) => item.id === business.subcategory_id);
   const categoryName = subcategory?.name || category?.name;
-  const shop = Array.isArray(business.online_shop_details) ? business.online_shop_details[0] : business.online_shop_details;
-  const website = safeWebUrl(shop?.website_url) || safeWebUrl(business.website_url);
-  const socials = mergeSocialLinks(business.social_links, business);
-  const networks = SOCIAL_NETWORKS.flatMap((network) => {
-    const value = socials[network.key];
-    const href = value && safeWebUrl(socialUrl(network.key, value));
-    return href ? [{ ...network, href }] : [];
-  });
-  const map = businessMapUrl(business);
-  const telephone = phoneHref(business.phone);
-  const image = getBusinessImageUrl(business.image_url, business.social_links);
-  const hours = computeOpenStatus(business.hours);
+  const shop = onlineShopDetails(business);
   const isShop = business.business_type === "online_shop";
+  const website = safeWebUrl(shop?.website_url) || safeWebUrl(business.website_url);
+  const telephone = phoneHref(business.phone);
+  const map = businessMapUrl(business);
+  const image = displayImage(business);
+  const hours = computeOpenStatus(business.hours);
+  const address = business.address?.trim();
+  const currentHours = !isShop && hours.kind !== "no_hours" ? formatOpenStatus(hours) : null;
+  const open = hours.kind === "open_24" || hours.kind === "open_until";
+
+  const socials = mergeSocialLinks(business.social_links, business);
+  const networks: Contact[] = SOCIAL_NETWORKS.flatMap((network) => {
+    const value = socials[network.key]?.trim();
+    const href = value && safeWebUrl(socialUrl(network.key, value));
+    return href ? [{ key: network.key, label: network.label, href }] : [];
+  });
+  const websiteContact: Contact | null = website ? { key: "website", label: "وب‌سایت", href: website, detail: new URL(website).hostname } : null;
+  const phoneContact: Contact | null = telephone ? { key: "phone", label: "تماس تلفنی", href: telephone, detail: business.phone?.trim() } : null;
+  const mapContact: Contact | null = map ? { key: "map", label: "مسیریابی", href: map } : null;
+  const onlineContacts = websiteContact ? [websiteContact, ...networks] : networks;
+  const contacts = phoneContact ? [...onlineContacts, phoneContact] : onlineContacts;
+  const primary = isShop ? (onlineContacts[0] || phoneContact || mapContact) : (phoneContact || mapContact || onlineContacts[0]);
+  const secondary = primary?.key !== "map" && mapContact;
+  const moreContacts = primary && contacts.some((item) => item.key !== primary.key);
+
   const place = locationParams(city.slug, neighborhood?.slug);
-  const defaultBack = category ? "/category/" + category.slug + (subcategory ? "/" + subcategory.slug : "") + "?" + place : "/?" + place + "#directory";
-  const backToSearch = qp.from === "search";
-  if (backToSearch) {
+  let back = category ? "/category/" + category.slug + (subcategory ? "/" + subcategory.slug : "") + "?" + place : "/?" + place + "#directory";
+  let backLabel = category ? "برگشت به دسته" : "دیدن کسب‌وکارهای شهر";
+  if (qp.from === "search") {
     if (typeof qp.q === "string") place.set("q", qp.q.slice(0, 120));
     if (qp.installment === "any" || isInstallmentMethod(qp.installment)) place.set("installment", qp.installment);
+    back = "/search?" + place;
+    backLabel = "برگشت به نتیجه‌ها";
+  } else if (isShop || qp.from === "online-shops") {
+    const fromOnline = qp.from === "online-shops";
+    const returnCity = fromOnline ? (await getCities()).find((item) => item.active && item.slug === qp.city) : null;
+    const onlineCategory = directory.categories.find((item) => item.slug === ONLINE_SHOPS_SLUG);
+    const onlineSubcategory = fromOnline && directory.subcategories.find((item) => item.category_id === onlineCategory?.id && item.slug === qp.online_category);
+    const query = fromOnline && typeof qp.q === "string" ? qp.q.slice(0, 120) : undefined;
+    const installment = fromOnline && (qp.installment === "any" || isInstallmentMethod(qp.installment)) ? qp.installment : undefined;
+    back = onlineShopsHref(returnCity?.slug ?? city.slug, onlineSubcategory ? onlineSubcategory.slug : undefined, query, installment);
+    backLabel = "برگشت به فروشگاه‌های آنلاین";
   }
-  const back = backToSearch ? "/search?" + place : defaultBack;
-  const hasDetails = Boolean(business.address || telephone || business.hours);
+
   const isListed = isValidUuid(business.id);
-  const description = business.description?.trim() || business.short_description?.trim();
-  const shipping = shop?.shipping_methods?.filter(Boolean).join("، ") || "";
-  const payment = shop?.payment_methods?.filter(Boolean).join("، ") || "";
+  const intro = business.short_description?.trim();
+  const description = business.description?.trim();
+  const shipping = methodNames(shop?.shipping_methods, SHIPPING_OPTIONS);
+  const payment = methodNames(shop?.payment_methods, PAYMENT_OPTIONS);
+  const sales = shop && salesLabels[shop.sales_type];
   const installments = installmentLabels(business.installment_methods);
   const profileUrl = businessProfileUrl(business.id);
-  const hasLinks = Boolean(website || networks.length);
   const ldJson = JSON.stringify(buildLdJson(business, categoryName, city.name, profileUrl, website, networks.map((network) => network.href))).replace(/</g, "\\u003c");
 
   return (
-    <div className="directory-wrap directory-profile">
+    <article className="place-profile">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson }} />
       {isListed && <EmitViewBusiness businessId={business.id} city={city.slug} neighborhood={neighborhood?.slug} />}
-      <div className="directory-back"><Link href={back}>→ {backToSearch ? "برگشت به نتیجه‌ها" : "برگشت به دسته"}</Link></div>
+      <nav className="place-profile-back directory-back" aria-label="مسیر برگشت">
+        <Link href={back}><ProfileIcon name="back" />{backLabel}</Link>
+      </nav>
 
-      <section className={"directory-hero profile-hero" + (image ? " has-photo" : "")}>
-        <div className="profile-hero-text">
-          <p className="directory-kicker"><span aria-hidden="true">●</span> {categoryName || (isShop ? "آنلاین‌شاپ" : "کسب‌وکار محلی")} · {city.name}</p>
-          <h1>{business.name}</h1>
-          {business.is_verified && <p className="directory-verified">✓ تأییدشده</p>}
-          {business.short_description && <p className="profile-intro">{business.short_description}</p>}
-          {business.address && <p className="profile-address"><InfoIcon type="pin" /> {business.address}</p>}
-          {installments.length > 0 && (
-            <a href="#installments" className="profile-installment-jump">خرید اقساطی دارد <span aria-hidden="true">↓</span></a>
-          )}
-          {(telephone || map) && (
-            <div className="directory-actions profile-primary-actions">
-              {telephone && <a href={telephone} className="directory-button directory-primary"><InfoIcon type="phone" /> تماس بگیر</a>}
-              {map && <a href={map} target="_blank" rel="noreferrer noopener" className={"directory-button" + (!telephone ? " directory-primary" : "")}><InfoIcon type="pin" /> مسیریابی</a>}
+      <header className={`place-profile-hero${isShop ? " is-online" : ""}`}>
+        <div className="place-profile-heading">
+          <div className="place-profile-overview">
+            <div className="place-profile-title">
+              <p className="place-profile-category">{isShop ? "فروشگاه آنلاین" : categoryName || "کسب‌وکار محلی"} <span aria-hidden="true">·</span> {city.name}</p>
+              <h1>{business.name}</h1>
             </div>
-          )}
+            <div className={image ? "place-profile-photo" : "place-profile-mark"}>
+              {image ? <img src={image} alt={`عکس ${business.name}`} width="480" height="360" fetchPriority="high" />
+                : <CategoryIcon slug={category?.slug || "services"} className="place-profile-category-icon" />}
+            </div>
+            {intro && <p className="place-profile-intro">{intro}</p>}
+            {(business.is_verified || installments.length > 0 || currentHours) && <ul className="place-profile-facts">
+              {business.is_verified && <li><ProfileIcon name="check" />تأییدشده</li>}
+              {currentHours && <li className={open ? "is-open" : "is-closed"}><ProfileIcon name="clock" />{currentHours}</li>}
+              {installments.length > 0 && <li className="has-action"><a href="#installments"><ProfileIcon name="wallet" />خرید اقساطی دارد</a></li>}
+            </ul>}
+          </div>
+          {primary && <div className="place-profile-quick-actions" aria-label="راه‌های دسترسی سریع">
+            <ContactAction item={primary} primary>
+              {primary.key === "website" && isShop ? "رفتن به سایت فروشگاه" : primary.key === "phone" ? "تماس بگیر" : primary.label}
+            </ContactAction>
+            {secondary && <ContactAction item={secondary} />}
+            {moreContacts && <a className="place-profile-action" href="#contacts"><ProfileIcon name="contact" />{isShop ? "راه‌های سفارش" : "راه‌های ارتباط"}</a>}
+          </div>}
         </div>
-        {image ? <img src={image} alt={"عکس " + business.name} className="profile-photo" />
-          : <div className="directory-category-mark"><CategoryIcon slug={category?.slug || "services"} className="h-12 w-12" /></div>}
-      </section>
+      </header>
 
-      <div className="profile-link-grid">
-        {hasLinks && (
-          <section className="profile-panel profile-link-panel">
-            <h2>وب‌سایت و شبکه‌های اجتماعی</h2>
-            <ul className="profile-link-list">
-              {website && (
-                <li><a href={website} target="_blank" rel="noreferrer noopener">
-                  <span className="profile-link-icon"><WebsiteIcon /></span>
-                  <span>وب‌سایت</span>
-                  <span className="profile-link-arrow" aria-hidden="true">↗</span>
-                </a></li>
-              )}
-              {networks.map((network) => (
-                <li key={network.key}><a href={network.href} target="_blank" rel="noreferrer noopener">
-                  <span className="profile-link-icon"><SocialIcon network={network.key} className="h-5 w-5" style={{ color: network.color }} /></span>
-                  <span>{network.label}</span>
-                  <span className="profile-link-arrow" aria-hidden="true">↗</span>
-                </a></li>
-              ))}
-            </ul>
-          </section>
-        )}
-        <section className="profile-panel profile-installment-panel" id="installments">
-          <h2>خرید اقساطی</h2>
-          {installments.length > 0 ? (
-            <ul className="profile-installment-list">
-              {installments.map((method) => <li key={method}><span aria-hidden="true">✓</span> {method}</li>)}
-            </ul>
-          ) : <p>شرایط خرید اقساطی اعلام نشده.</p>}
+      <div className="place-profile-content">
+        <section className={`place-profile-panel place-profile-contact-panel${isShop ? " is-online" : ""}`} id="contacts" aria-labelledby="profile-contacts-heading">
+          <h2 id="profile-contacts-heading"><ProfileIcon name="contact" />{isShop ? "راه‌های ارتباط و سفارش" : "راه‌های ارتباط"}</h2>
+          {contacts.length > 0 ? <ul className="profile-link-list">
+            {contacts.map((item) => (
+              <li key={item.key} data-contact={item.key}><a href={item.href} target={item.key !== "phone" ? "_blank" : undefined}
+                rel={item.key !== "phone" ? "noopener noreferrer" : undefined}>
+                <ContactMark type={item.key} />
+                <span className="place-profile-contact-text">
+                  <strong>{item.label}</strong>
+                  {item.detail && <bdi dir="ltr">{item.detail}</bdi>}
+                </span>
+                {item.key !== "phone" && <ProfileIcon name="external" />}
+              </a></li>
+            ))}
+          </ul> : <p className="place-profile-muted">راه ارتباطی برای این صفحه ثبت نشده.</p>}
         </section>
-      </div>
 
-      <div className="profile-grid">
+        <div className="place-profile-listings">
+          {isShop && shop && (shop.specialty_category || shop.shipping_area || shipping || payment || sales) && (
+            <section className="place-profile-panel" aria-labelledby="shop-order-heading">
+              <h2 id="shop-order-heading"><ProfileIcon name="package" />خرید و ارسال</h2>
+              <dl className="place-profile-info">
+                {shop.specialty_category && <div><dt>محصولات فروشگاه</dt><dd>{shop.specialty_category}</dd></div>}
+                {shop.shipping_area && <div><dt>ارسال به</dt><dd>{shop.shipping_area}</dd></div>}
+                {shipping && <div><dt>روش‌های ارسال</dt><dd>{shipping}</dd></div>}
+                {payment && <div><dt>روش‌های پرداخت</dt><dd>{payment}</dd></div>}
+                {sales && <div><dt>نوع فروش</dt><dd>{sales}</dd></div>}
+              </dl>
+            </section>
+          )}
+          {(address || business.hours || mapContact) && (
+            <section className="place-profile-panel" aria-labelledby="visit-heading">
+              <h2 id="visit-heading"><ProfileIcon name="map" />{isShop ? "نشانی و ساعت کاری" : "مراجعهٔ حضوری"}</h2>
+              <dl className="place-profile-info">
+                {address && <div><dt>نشانی</dt><dd>{address}</dd></div>}
+                {business.hours && <div><dt>ساعت کاری</dt><dd>{business.hours}</dd></div>}
+              </dl>
+              {mapContact && <ContactAction item={mapContact}>مسیریابی روی نقشه</ContactAction>}
+            </section>
+          )}
+          <section className="place-profile-panel" id="installments" aria-labelledby="installment-heading">
+            <h2 id="installment-heading"><ProfileIcon name="wallet" />خرید اقساطی</h2>
+            {installments.length > 0 ? (
+              <ul className="profile-installment-list">
+                {installments.map((method) => <li key={method}><ProfileIcon name="check" />{method}</li>)}
+              </ul>
+            ) : <p className="place-profile-muted">شرایط خرید اقساطی اعلام نشده.</p>}
+          </section>
+        </div>
+
         {Boolean(business.offerings?.length) && (
-          <section className="profile-panel" aria-labelledby="profile-offerings">
-            <h2 id="profile-offerings">کالاها و خدمات</h2>
-            <ul className="profile-offerings-list">
-              {business.offerings?.map(label => <li key={label}>{label}</li>)}
+          <section className="place-profile-panel" aria-labelledby="profile-offerings">
+            <h2 id="profile-offerings"><ProfileIcon name="package" />کالاها و خدمات</h2>
+            <ul className="place-profile-offerings">
+              {business.offerings?.map((label) => <li key={label}>{label}</li>)}
             </ul>
-            <p className="profile-offerings-hint">{telephone ? <a href={telephone}>برای پرسیدن سایز یا موجودی امروز تماس بگیر.</a>
-              : "برای پرسیدن جزئیات و موجودی امروز، از راه‌های ارتباطی فروشگاه استفاده کن."}</p>
+            {contacts.length > 0 && <p className="place-profile-stock"><a href={telephone || "#contacts"}>پرسیدن قیمت و موجودی</a></p>}
           </section>
         )}
-        {hasDetails && (
-          <section className="profile-panel">
-            <h2>اطلاعات کسب‌وکار</h2>
-            <dl className="profile-info">
-              {business.address && <div><dt><InfoIcon type="pin" /> نشانی</dt><dd>{business.address}</dd></div>}
-              {telephone && <div><dt><InfoIcon type="phone" /> شماره تماس</dt><dd><a href={telephone}><bdi>{business.phone}</bdi></a></dd></div>}
-              {business.hours && <div><dt><InfoIcon type="clock" /> ساعت کاری</dt><dd>{business.hours}{hours.kind !== "no_hours" && <span className="profile-hours">{formatOpenStatus(hours)}</span>}</dd></div>}
-            </dl>
-          </section>
-        )}
-        {isShop && shop && (shop.specialty_category || shop.shipping_area || shipping || payment) && (
-          <section className="profile-panel">
-            <h2>خرید از این فروشگاه</h2>
-            <dl className="profile-info">
-              {shop.specialty_category && <div><dt>چه چیزی می‌فروشد؟</dt><dd>{shop.specialty_category}</dd></div>}
-              {shop.shipping_area && <div><dt>ارسال به</dt><dd>{shop.shipping_area}</dd></div>}
-              {shipping && <div><dt>روش‌های ارسال</dt><dd>{shipping}</dd></div>}
-              {payment && <div><dt>روش‌های پرداخت</dt><dd>{payment}</dd></div>}
-            </dl>
-          </section>
-        )}
-        {description && description !== business.short_description?.trim() && (
-          <section className="profile-panel">
-            <h2>دربارهٔ {business.name}</h2>
-            <p className="profile-about">{description}</p>
+        {description && description !== intro && (
+          <section className="place-profile-panel" aria-labelledby="profile-about">
+            <h2 id="profile-about">دربارهٔ {business.name}</h2>
+            <p className="place-profile-description">{description}</p>
           </section>
         )}
       </div>
 
-      {isListed && <>
-        <details className="profile-panel public-profile-share">
-          <summary>اشتراک‌گذاری صفحه</summary>
+      {isListed && <footer className="place-profile-utilities">
+        <details className="place-profile-panel public-profile-share">
+          <summary><ProfileIcon name="share" />اشتراک‌گذاری صفحه</summary>
           <BusinessProfileShare url={profileUrl} />
         </details>
-        <div className="profile-report"><ReportForm businessId={business.id} /></div>
-      </>}
-    </div>
+        <ReportForm businessId={business.id} />
+      </footer>}
+    </article>
   );
 }

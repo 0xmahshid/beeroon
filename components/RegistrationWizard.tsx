@@ -80,6 +80,7 @@ export default function RegistrationWizard({
   const list = (key: string) => Array.isArray(data[key]) ? data[key] as string[] : [];
   const city = cities.find(item => item.id === text("city_id")) ??
     cities.find(item => item.slug === citySlug) ?? cities[0];
+  const cityLocked = online && Boolean(editId);
   const onlineCategory = categories.find(item => item.slug === "online-shops");
   const category = categories.find(item => item.id === text("category_id")) ?? (online ? onlineCategory : undefined);
   const specialties = subcategories.filter(item => item.category_id === category?.id);
@@ -119,8 +120,10 @@ export default function RegistrationWizard({
     <section className={styles.entry}>
       <span className={styles.successIcon} aria-hidden>✓</span>
       <h2>درخواستت ثبت شد</h2>
-      <p>پشتیبانی اطلاعات رو بررسی می‌کنه. نتیجه رو توی «حساب من» می‌بینی.</p>
-      <a href="/account" className={styles.primary}>دیدن وضعیت درخواست <BeeroonIcon name="left" /></a>
+      <p>{online ? "وضعیت پرداخت و انتشار رو توی «حساب من» ببین." : "پشتیبانی اطلاعات رو بررسی می‌کنه. نتیجه توی ربات و «حساب من» میاد."}</p>
+      <a href={online && state.completedBusinessId ? `/account/online-shop-payment?business=${state.completedBusinessId}` : "/account"} className={styles.primary}>
+        {online && state.completedBusinessId ? "وضعیت پرداخت و انتشار" : "دیدن وضعیت درخواست"} <BeeroonIcon name="left" />
+      </a>
       <form action={action}>
         <button type="submit" name="intent" value="new" className={styles.textButton}>ثبت کسب‌وکار دیگه</button>
       </form>
@@ -146,15 +149,31 @@ export default function RegistrationWizard({
           <section>
             <h2>کسب‌وکارت چیه؟</h2>
             <div className={styles.fields}>
-              {input("name", "نام کسب‌وکار", { required: true, autoComplete: "organization", maxLength: 100, placeholder: "مثلاً کافه نارنج", wide: true })}
-              <Field name="city_id" label="شهر" error={errors.city_id}>
-                <select {...accessibility("city_id")} defaultValue={city?.id ?? ""} required>
-                  <option value="" disabled>شهر رو انتخاب کن</option>
-                  {cities.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                </select>
+              {input("name", "نام کسب‌وکار", { required: true, autoComplete: "organization", maxLength: 100, placeholder: online ? "مثلاً فروشگاه ترنج" : "مثلاً کافه نارنج", wide: true })}
+              <Field name="city_id" label={online ? "شهر فعالیت آنلاین‌شاپ" : "شهر"} error={errors.city_id}>
+                {cityLocked ? (
+                  <>
+                    <input type="hidden" name="city_id" value={city?.id ?? ""} />
+                    <input {...accessibility("city_id")} name={undefined} value={city?.name ?? ""} readOnly />
+                  </>
+                ) : (
+                  <select {...accessibility("city_id")} defaultValue={city?.id ?? ""} required>
+                    <option value="" disabled>شهر رو انتخاب کن</option>
+                    {cities.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                )}
+                {online && <p className="reg-photo-hint">آنلاین‌شاپ فقط در دایرکتوری شهر فعالیتش نمایش داده می‌شه.</p>}
               </Field>
               {online ? (
-                <input type="hidden" name="category_id" value={onlineCategory?.id ?? ""} />
+                <>
+                  <input type="hidden" name="category_id" value={onlineCategory?.id ?? ""} />
+                  <Field name="subcategory_id" label="دستهٔ محصولات" error={errors.subcategory_id}>
+                    <select {...accessibility("subcategory_id")} defaultValue={registeredSpecialty?.id ?? ""} required>
+                      <option value="" disabled>دستهٔ محصولات رو انتخاب کن</option>
+                      {specialties.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </Field>
+                </>
               ) : (
                 <Field name="category_id" label="دستهٔ کسب‌وکار" error={errors.category_id}>
                   <select {...accessibility("category_id")} defaultValue={category?.id ?? ""} required>
@@ -188,14 +207,14 @@ export default function RegistrationWizard({
                   {input("address", "نشانی", { required: true, autoComplete: "street-address", maxLength: 300, placeholder: "خیابان، کوچه، پلاک", wide: true })}
                 </>
               )}
-              {specialties.length ? (
+              {!online && (specialties.length ? (
                 <Field name="subcategory_id" label="زمینهٔ دقیق‌تر" error={errors.subcategory_id} optional wide>
                   <select {...accessibility("subcategory_id")} defaultValue={registeredSpecialty?.id ?? ""}>
                     <option value="">همین دسته کافیه</option>
                     {specialties.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
                 </Field>
-              ) : <input type="hidden" name="subcategory_id" value="" />}
+              ) : <input type="hidden" name="subcategory_id" value="" />)}
             </div>
             <div className="reg-phone-privacy">
               <p>پشتیبانی از این شماره برای بررسی درخواست استفاده می‌کنه. نمایش عمومی‌اش اختیاریه.</p>
@@ -204,7 +223,7 @@ export default function RegistrationWizard({
             </div>
             <Choices name="installment_methods" legend="فروش اقساطی (اختیاری)" items={INSTALLMENT_OPTIONS} selected={installmentMethods} />
             <p className="reg-photo-hint">روش‌هایی که الان ارائه می‌کنی رو انتخاب کن تا در جست‌وجوی خرید قسطی و صفحهٔ کسب‌وکارت نمایش داده بشن.</p>
-            {(!online || editId) && <OfferingsFields id="registration-offerings" selected={offerings} suggestions={suggestions} error={errors.offerings} />}
+            <OfferingsFields id="registration-offerings" selected={offerings} suggestions={suggestions} error={errors.offerings} />
             <details className={styles.details} open={online || Boolean(errors.neshan || errors.website_url || Object.keys(errors).some(key => key.startsWith("social_")))}>
               <summary>{online ? "پیج یا کانال سفارش" : "سایت، نقشه و شبکه‌های اجتماعی"}</summary>
               {online && <p>برای سفارش، سایت یا دست‌کم یکی از راه‌های ارتباطی زیر رو وارد کن.</p>}
@@ -261,7 +280,9 @@ export default function RegistrationWizard({
                 <input type="checkbox" name="remove_photo" value="yes" /> حذف عکس فعلی
               </label>}
             </div>
-            <p className={styles.hint}>{editId ? "تغییرات بعد از تأیید پشتیبانی روی صفحهٔ عمومی نمایش داده می‌شن." : "با تأیید پشتیبانی، اطلاعات کسب‌وکارت در بیرون نمایش داده می‌شه."}</p>
+            <p className={styles.hint}>{editId ? "تغییرات بعد از تأیید پشتیبانی روی صفحهٔ عمومی نمایش داده می‌شن."
+              : online && !retryId ? "بعد از ثبت، مبلغ دقیق رو در صفحهٔ پرداخت ببین، یک‌بار واریز کن و عکس فیش رو بفرست. پس از تأیید پشتیبانی، پروفایل دائمی منتشر می‌شه."
+                : "با تأیید پشتیبانی، اطلاعات کسب‌وکارت در بیرون نمایش داده می‌شه."}</p>
             <label className={styles.consent} htmlFor={fieldName("confirmation")}>
               <input {...accessibility("confirmation")} type="checkbox" value="yes" />
               {editId ? "تغییرات درسته و اجازهٔ انتشارش رو دارم." : "مالک یا مدیر این کسب‌وکارم و اجازهٔ انتشار این اطلاعات درست رو دارم."}
@@ -271,7 +292,7 @@ export default function RegistrationWizard({
         )}
         <div className={styles.actions}>
           <button type="submit" className={styles.primary} name="intent" value={step === 2 ? "submit" : "next"}>
-            {step === 2 ? editId ? "ارسال تغییرات برای بررسی" : "ارسال برای بررسی" : "مرحلهٔ بعد"} <BeeroonIcon name="left" />
+            {step === 2 ? editId ? "ارسال تغییرات برای بررسی" : online && !retryId ? "ثبت و ادامه به پرداخت" : "ارسال برای بررسی" : "مرحلهٔ بعد"} <BeeroonIcon name="left" />
           </button>
           {step > 0 && <button type="submit" className={styles.secondary} name="intent" value="back">قبلی</button>}
         </div>

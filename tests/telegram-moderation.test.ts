@@ -92,7 +92,7 @@ describe("Telegram moderation", () => {
   });
 
   it("checks the online store and ordering methods, using an official contact for old applications", async () => {
-    from.mockReturnValue(databaseRow({
+    from.mockImplementation((table: string) => databaseRow(table === "online_listing_publications" ? { business_id: businessId } : {
       id: businessId, name: "فروشگاه نمونه", city_id: "mashhad", business_type: "online_shop",
       business_reviews: [{ owner_id: ownerId, version: 2, verification_phone: null }],
       online_shop_details: [{ website_url: "https://example.com/shop", shipping_area: "مشهد" }],
@@ -103,6 +103,44 @@ describe("Telegram moderation", () => {
     expect(card.text).toContain("روش سفارش و ارسال");
     expect(card.text).toContain("https://example.com/shop");
     expect(card.text).not.toContain("شمارهٔ خصوصی بررسی:");
+  });
+
+  it("keeps unpaid online shops off generic approval cards and handles an old approval button", async () => {
+    from.mockImplementation((table: string) => databaseRow(table === "online_listing_publications" ? null : {
+      id: businessId, name: "فروشگاه نمونه", business_type: "online_shop", business_reviews: { owner_id: ownerId, version: 1 },
+    }));
+    expect(await deliverTelegramOutbox({ kind: "registration-pending", entity_id: businessId, version: 1 })).toBe("skip");
+    expect(outbound).not.toHaveBeenCalled();
+    rpc.mockResolvedValue({ data: "payment_required", error: null });
+    await handleTelegramUpdate(config, press("a"));
+    expect(methods("answerCallbackQuery")[0].text).toContain("صف فیش فروشگاه‌های آنلاین");
+    expect(methods("editMessageText")[0].reply_markup.inline_keyboard).toEqual([]);
+  });
+
+  it("honors the mandatory owner connection rule when /stop is sent", async () => {
+    const eq = vi.fn().mockResolvedValue({ error: { message: "telegram-required" } });
+    from.mockReturnValue({ delete: () => ({ eq }) });
+    await handleTelegramUpdate(config, message("/stop", 277));
+    expect(eq).toHaveBeenCalledWith("chat_id", "277");
+    expect(methods("sendMessage")[0].text).toContain("این اتصال تلگرام لازمه");
+  });
+
+  it("sends only a categorized, reviewed report outcome to the linked owner", async () => {
+    const inQuery = vi.fn().mockReturnThis();
+    from.mockImplementation((table: string) => table === "telegram_account_links" ? databaseRow({ chat_id: 1876543 }) : {
+      ...databaseRow({
+        reason: "wrong_phone", status: "resolved", note: "شناسه خصوصی گزارش‌دهنده", businesses: {
+          name: "فروشگاه نمونه", business_reviews: { owner_id: ownerId },
+        },
+      }), in: inQuery,
+    });
+    expect(await deliverTelegramOutbox({ kind: "owner_business_report_reviewed", entity_id: businessId, version: 1 })).toBe("sent");
+    expect(inQuery).toHaveBeenCalledWith("status", ["reviewed", "resolved"]);
+    const [notice] = methods("sendMessage");
+    expect(notice.chat_id).toBe("1876543");
+    expect(notice.text).toContain("شماره تماس اشتباه است");
+    expect(notice.text).toContain("بسته شد");
+    expect(notice.text).not.toContain("شناسه خصوصی گزارش‌دهنده");
   });
 
   it("ignores decision requests from other users or group chats", async () => {
@@ -359,6 +397,48 @@ describe("Telegram commercial review and outbox", () => {
     expect(closed.reply_markup.inline_keyboard).toEqual([]);
   });
 
+  it("renders private online-shop proof and calls the atomic versioned approve or correct operation", async () => {
+    const shop = { ...receipt, amount_toman: 180003, listing_version: 4, city_id: "mashhad", businesses: { instagram: "@shop" } };
+    from.mockReturnValue(databaseRow(shop));
+    download.mockResolvedValue({ data: new Blob([image], { type: "image/png" }), error: null });
+    expect(await deliverTelegramOutbox({ kind: "online-payment-pending", entity_id: requestId, version: 4 })).toBe("sent");
+    expect(storageBucket).toHaveBeenCalledWith("online-listing-receipts");
+    expect(download).toHaveBeenCalledWith(shop.receipt_path);
+    const upload = multipart("sendPhoto");
+    expect(upload.get("chat_id")).toBe(config.adminId);
+    expect(upload.get("protect_content")).toBe("true");
+    expect(upload.get("caption")).toContain("مشهد");
+    expect(upload.get("caption")).toContain("https://instagram.com/shop");
+    expect(upload.get("caption")).toContain(`مبلغ دقیق: ${new Intl.NumberFormat("fa-IR").format(shop.amount_toman)}`);
+    const keyboard = JSON.parse(String(upload.get("reply_markup"))).inline_keyboard;
+    expect(keyboard.flat().map((item: { callback_data: string }) => item.callback_data))
+      .toEqual([`shopfee:a:${requestId}:4`, `shopfee:r:${requestId}:4`, `shopfee:c:${requestId}:4`]);
+    await handleTelegramUpdate(config, button(`shopfee:a:${requestId}:4`, 20));
+    expect(rpc).not.toHaveBeenCalled();
+    const approval = button(`shopfee:a:${requestId}:4`).callback_query;
+    rpc.mockResolvedValueOnce({ data: "approved", error: null }).mockResolvedValueOnce({ data: "changes_requested", error: null });
+    await handleTelegramUpdate(config, { callback_query: { ...approval, message: { ...approval.message, photo: [{}] } } });
+    expect(rpc).toHaveBeenCalledWith("review_online_listing_payment", {
+      p_order_id: requestId, p_version: 4, p_status: "approved", p_rejection_reason: null,
+    });
+    expect(methods("editMessageCaption")[0].caption).toContain("فروشگاه انتشار یافت");
+    await handleTelegramUpdate(config, button(`shopfee:c:${requestId}:4`));
+    expect(rpc).toHaveBeenLastCalledWith("review_online_listing_payment", {
+      p_order_id: requestId, p_version: 4, p_status: "changes_requested", p_rejection_reason: expect.stringContaining("فیش تأییدشده"),
+    });
+    expect(await deliverTelegramOutbox({ kind: "online-payment-approved", entity_id: requestId, version: 4 })).toBe("skip");
+    expect(methods("sendMessage")).toHaveLength(0);
+  });
+
+  it("notifies the linked owner to correct the shop without requesting a second transfer", async () => {
+    from.mockImplementation((table: string) => databaseRow(table === "telegram_account_links" ? { chat_id: 1854400 } : receipt));
+    expect(await deliverTelegramOutbox({ kind: "online-payment-changes_requested", entity_id: requestId, version: 4 })).toBe("sent");
+    const [notice] = methods("sendMessage");
+    expect(notice.chat_id).toBe("1854400");
+    expect(notice.text).toContain("فیش تأییدشده");
+    expect(notice.text).not.toContain(receipt.receipt_path);
+  });
+
   it("retries missing or mismatched storage and prevents cross-order or oversize delivery", async () => {
     from.mockReturnValue(databaseRow({ ...receipt, receipt_bytes: 3 * 1024 * 1024 + 1 }));
     expect(await deliverTelegramOutbox(pending)).toBe("retry");
@@ -462,7 +542,7 @@ describe("Telegram management keyboard", () => {
     expect(methods("sendMessage")).toHaveLength(2);
     expect(adminReply.protect_content).toBe(true);
     expect(adminReply.reply_markup.keyboard.flat().map((key: { text: string }) => key.text))
-      .toEqual(["در انتظار بررسی", "ویرایش‌های در انتظار بررسی", "گو تو وایرال", "درخواست‌های پین", "منتشرشده‌ها", "ردشده‌ها", "کسب‌وکارهای حذف‌شده", "حساب‌ها", "حساب‌های حذف‌شده", "آمار", "منوی مدیریت"]);
+      .toEqual(["در انتظار بررسی", "ویرایش‌های در انتظار بررسی", "گو تو وایرال", "درخواست‌های پین", "فیش فروشگاه‌های آنلاین", "منتشرشده‌ها", "ردشده‌ها", "کسب‌وکارهای حذف‌شده", "حساب‌ها", "حساب‌های حذف‌شده", "آمار", "منوی مدیریت"]);
     expect(memberReply.reply_markup).toBeUndefined();
     expect(from).not.toHaveBeenCalled();
   });

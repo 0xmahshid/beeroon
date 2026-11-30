@@ -60,13 +60,19 @@ export async function POST(request: NextRequest) {
     if (isValidUuid(result.business_id) && result.is_new) {
       after(async () => { await drainTelegramOutbox(); });
     }
-    return json({ id: result.business_id, status: "pending" }, result.is_new ? 201 : 200);
+    const paymentPath = input.shop && isValidUuid(result.business_id)
+      ? `/account/online-shop-payment?business=${result.business_id}` : undefined;
+    return json({ id: result.business_id, status: "pending", paymentPath }, result.is_new ? 201 : 200);
   } catch (error) {
     if (error instanceof OwnedBusinessError) {
       const statuses: Partial<Record<OwnedBusinessError["code"], number>> = {
         "invalid-input": 400,
         "not-authenticated": 401,
         "retry-unavailable": 409,
+        "telegram-required": 409,
+        "online-city-fixed": 409,
+        "online-subcategory-required": 400,
+        "storefront-in-use": 409,
         "unavailable": 503,
       };
       return json({ error: error.code }, statuses[error.code] ?? 503);

@@ -1,8 +1,7 @@
-import { randomBytes } from "node:crypto";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
 import { telegramConfig } from "@/lib/telegram";
-import { telegramCodeDigest } from "@/lib/telegram-moderation";
+import { businessTelegramLinked, createTelegramConnectionUrl } from "@/lib/telegram-account-link.server";
 import { sameOriginMutation } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
@@ -22,29 +21,25 @@ async function currentAccount() {
   const auth = await createSupabaseServerClient();
   const { data: { user } } = await auth.auth.getUser();
   if (!user) return json({ error: "login-required" }, 401);
-  return { config, service, userId: user.id };
+  return { service, userId: user.id };
 }
 
 export async function GET() {
   const current = await currentAccount();
   if (current instanceof Response) return current;
-  const { data, error } = await current.service.from("telegram_account_links").select("user_id")
-    .eq("user_id", current.userId).maybeSingle();
-  return error ? json({ error: "unavailable" }, 503) : json({ linked: Boolean(data) });
+  const [linked, listing] = await Promise.all([
+    businessTelegramLinked(current.userId),
+    current.service.from("business_reviews").select("business_id").eq("owner_id", current.userId).limit(1).maybeSingle(),
+  ]);
+  return linked === null || listing.error ? json({ error: "unavailable" }, 503) : json({ linked, required: Boolean(listing.data) });
 }
 
 export async function POST(request: Request) {
   if (!sameOriginMutation(request)) return json({ error: "forbidden" }, 403);
   const current = await currentAccount();
   if (current instanceof Response) return current;
-  const code = randomBytes(24).toString("base64url");
-  const { error } = await current.service.from("telegram_link_codes").upsert({
-    user_id: current.userId,
-    code_hash: telegramCodeDigest(code),
-    expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
-  }, { onConflict: "user_id" });
-  if (error) return json({ error: "unavailable" }, 503);
-  return json({ url: `https://t.me/${current.config.username}?start=link_${code}`, validForMinutes: 10 });
+  const url = await createTelegramConnectionUrl(current.userId);
+  return url ? json({ url, validForMinutes: 10 }) : json({ error: "unavailable" }, 503);
 }
 
 export async function DELETE(request: Request) {
@@ -52,5 +47,6 @@ export async function DELETE(request: Request) {
   const current = await currentAccount();
   if (current instanceof Response) return current;
   const { error } = await current.service.rpc("drop_telegram_link", { p_user_id: current.userId });
+  if (error?.message === "telegram-required") return json({ error: "telegram-required" }, 409);
   return error ? json({ error: "unavailable" }, 503) : json({ linked: false });
 }

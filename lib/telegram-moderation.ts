@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { businessProfileUrl } from "./business-profile-url";
+import { businessReportReasons, isBusinessReportReason } from "./business-reports";
 import { seedCities } from "./cities";
 import { installmentLabels } from "./installments";
 import { PAYMENT_OPTIONS, SHIPPING_OPTIONS } from "./registration";
@@ -7,13 +8,14 @@ import { mergeSocialLinks, SOCIAL_NETWORKS } from "./social";
 import { createSupabaseServiceClient } from "./supabase-service";
 import { ADMIN_LISTINGS_PAGE_SIZE, adminSection, closeAdminButtons, confirmPause, manageAccountLogin, readAdminCallback, showAdminView, type PendingAdminSection } from "./telegram-admin";
 import { deliverCommercialOutbox, handleCommercialDecision, readCommercialCallback } from "./telegram-commercial";
+import { deliverOnlinePaymentOutbox, handleOnlinePaymentDecision, onlineListingPreviouslyPublished, readOnlinePaymentCallback } from "./telegram-online-payment";
 import { sendLinkedTelegramNotice, type TelegramDelivery, type TelegramOutboxEvent } from "./telegram-delivery";
 import { handleTelegramSignInMessage } from "./telegram-sign-in.server";
 import { type TelegramConfig, telegramCall, telegramConfig, telegramMessage } from "./telegram";
 import type { OnlineShopDetails } from "./types";
 
 type Service = NonNullable<ReturnType<typeof createSupabaseServiceClient>>;
-const BUSINESS_FIELDS = "id,name,city_id,business_type,address,phone,instagram,telegram,website_url,neshan,short_description,offerings,business_reviews(owner_id,version,verification_phone),online_shop_details(website_url,specialty_category,shipping_area)";
+const BUSINESS_FIELDS = "id,name,city_id,business_type,subcategory_id,address,phone,instagram,telegram,website_url,neshan,short_description,offerings,business_reviews(owner_id,version,verification_phone),online_shop_details(website_url,specialty_category,shipping_area)";
 const EDIT_FIELDS = "business_id,owner_id,version,draft_business,draft_online_shop,businesses!inner(name,city_id,image_url)";
 const CALLBACK = /^(review|edit):(a|r):([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}):(\d{1,10})$/;
 const LINK_START = /^\/start(?:@(?:[A-Za-z0-9_]{5,32}))? link_([A-Za-z0-9_-]{32})$/;
@@ -34,6 +36,7 @@ type PendingBusiness = {
   name: string;
   city_id: string | null;
   business_type: string;
+  subcategory_id?: string | null;
   address: string | null;
   phone: string | null;
   instagram: string | null;
@@ -120,16 +123,18 @@ function pendingText(business: PendingBusiness, privatePhone: string | null | un
   ].filter((line) => line !== undefined && line !== null).join("\n");
 }
 
-async function sendReviewCard(config: TelegramConfig, business: PendingBusiness) {
+async function sendReviewCard(config: TelegramConfig, business: PendingBusiness, needsOnlineCategory = false) {
   const review = Array.isArray(business.business_reviews) ? business.business_reviews[0] : business.business_reviews;
   const callback = `${business.id}:${review?.version ?? 1}`;
-  const approve = review?.owner_id ? [{ text: "✅ تأیید و انتشار", callback_data: `review:a:${callback}` }] : [];
-  const text = pendingText(business, review?.verification_phone);
+  const approve = review?.owner_id && !needsOnlineCategory ? [{ text: "✅ تأیید و انتشار", callback_data: `review:a:${callback}` }] : [];
+  const text = needsOnlineCategory
+    ? `درخواست قدیمی آنلاین‌شاپ «${field(business.name)}» دستهٔ محصول ندارد. درخواست را برای اصلاح برگردان تا صاحب فروشگاه دسته را انتخاب کند و به پرداخت برود.`
+    : pendingText(business, review?.verification_phone);
   return telegramMessage(config, config.adminId, review?.owner_id ? text : `${text}\n\nاین درخواست به حساب صاحب کسب‌وکار وصل نیست. ثبت‌کننده باید از حساب خودش دوباره درخواست بفرستد.`, {
     protect_content: true,
     reply_markup: { inline_keyboard: [[
       ...approve,
-      { text: "❌ رد درخواست", callback_data: `review:r:${callback}` },
+      { text: needsOnlineCategory ? "برگشت برای انتخاب دستهٔ محصول" : "❌ رد درخواست", callback_data: `review:r:${callback}` },
     ]] },
   });
 }
@@ -244,7 +249,14 @@ async function deliverRegistrationOutbox(
   const business = data as unknown as PendingBusiness;
   const review = Array.isArray(business.business_reviews) ? business.business_reviews[0] : business.business_reviews;
   if (!review?.owner_id || review.version !== event.version) return "skip";
-  if (status === "pending") return await sendReviewCard(config, business) ? "sent" : "retry";
+  if (status === "pending") {
+    if (business.business_type === "online_shop") {
+      const previous = await onlineListingPreviouslyPublished(supabase, event.entity_id);
+      if (previous === null) return "retry";
+      if (!previous) return "skip";
+    }
+    return await sendReviewCard(config, business) ? "sent" : "retry";
+  }
   return sendLinkedTelegramNotice(supabase, config, review.owner_id,
     ownerReviewText("registration", status, event.entity_id, business.name, review.rejection_reason));
 }
@@ -263,11 +275,30 @@ async function deliverEditOutbox(
     ownerReviewText("edit", status, event.entity_id, outcome.businesses.name, outcome.rejection_reason));
 }
 
+async function deliverOwnerReport(
+  supabase: Service, config: TelegramConfig, event: TelegramOutboxEvent,
+): Promise<TelegramDelivery> {
+  if (event.version !== 1) return "skip";
+  const { data, error } = await supabase.from("business_reports").select("reason,status,businesses!inner(name,business_reviews(owner_id))")
+    .eq("owner_notice_id", event.entity_id).in("status", ["reviewed", "resolved"]).maybeSingle();
+  if (error) return "retry";
+  if (!data || !isBusinessReportReason(data.reason)) return "skip";
+  const business = data.businesses as unknown as { name: string | null; business_reviews: { owner_id: string | null } | { owner_id: string | null }[] | null };
+  if (!business) return "skip";
+  const review = Array.isArray(business.business_reviews) ? business.business_reviews[0] : business.business_reviews;
+  const name = field(business.name) || "کسب‌وکارت";
+  const status = data.status === "resolved" ? "بسته شد" : "بررسی شد";
+  return sendLinkedTelegramNotice(supabase, config, review?.owner_id,
+    `گزارش «${businessReportReasons[data.reason]}» دربارهٔ «${name}» ${status}. اطلاعات صفحه را در «حساب من» بررسی کن.`);
+}
+
 export async function deliverTelegramOutbox(event: TelegramOutboxEvent): Promise<TelegramDelivery> {
   try {
     const config = telegramConfig();
     const supabase = createSupabaseServiceClient();
     if (!config || !supabase) return "retry";
+    if (event.kind === "owner_business_report_reviewed") return await deliverOwnerReport(supabase, config, event);
+    if (event.kind.startsWith("online-payment-")) return await deliverOnlinePaymentOutbox(supabase, config, event);
     const listing = /^(registration|edit)-(pending|approved|rejected)$/.exec(event.kind);
     if (!listing) return await deliverCommercialOutbox(supabase, config, event);
     const status = listing[2] as ListingReviewStatus;
@@ -298,9 +329,18 @@ async function sendPending(supabase: Service, config: TelegramConfig, offset: nu
     .eq("status", "pending").order("updated_at", { ascending: false }).order("id")
     .range(offset, offset + ADMIN_LISTINGS_PAGE_SIZE);
   if (error || !data) return null;
-  const items = data.slice(0, ADMIN_LISTINGS_PAGE_SIZE);
-  for (const business of items) await sendReviewCard(config, business as PendingBusiness);
-  return { count: items.length, more: data.length > ADMIN_LISTINGS_PAGE_SIZE };
+  const items = data.slice(0, ADMIN_LISTINGS_PAGE_SIZE) as PendingBusiness[];
+  const eligible = await Promise.all(items.map((item) => item.business_type === "online_shop"
+    ? onlineListingPreviouslyPublished(supabase, item.id) : true));
+  if (eligible.includes(null)) return null;
+  let count = 0;
+  for (const [index, business] of items.entries()) {
+    const needsOnlineCategory = eligible[index] === false && !business.subcategory_id;
+    if (!eligible[index] && !needsOnlineCategory) continue;
+    await sendReviewCard(config, business, needsOnlineCategory);
+    count++;
+  }
+  return { count, more: data.length > ADMIN_LISTINGS_PAGE_SIZE };
 }
 
 export function telegramCodeDigest(code: string) {
@@ -325,9 +365,10 @@ async function incomingMessage(supabase: Service, config: TelegramConfig, messag
   }
   if (text === "/stop") {
     const { error } = await supabase.from("telegram_account_links").delete().eq("chat_id", String(chatId));
-    await telegramMessage(config, chatId, error
-      ? "قطع اتصال انجام نشد. دوباره تلاش کن."
-      : "اعلان تلگرام برای حساب بیرون قطع شد.");
+    const outcome = error?.message.includes("telegram-required")
+      ? "برای پیگیری درخواست و وضعیت کسب‌وکارت، این اتصال تلگرام لازمه. مدیریت کسب‌وکار در «حساب من» انجام می‌شه."
+      : error ? "قطع اتصال انجام نشد. دوباره تلاش کن." : "اعلان تلگرام برای حساب بیرون قطع شد.";
+    await telegramMessage(config, chatId, outcome);
     return;
   }
   const section = String(chatId) === config.adminId ? adminSection(text) : undefined;
@@ -336,7 +377,7 @@ async function incomingMessage(supabase: Service, config: TelegramConfig, messag
     return;
   }
   if (text === "/start" || text === "/help") {
-    await telegramMessage(config, chatId, "برای دریافت نتیجهٔ درخواست کسب‌وکار، «وصل کردن تلگرام» را در حساب بیرون بزن. برای قطع اتصال، /stop را بفرست.");
+    await telegramMessage(config, chatId, "برای دریافت نتیجهٔ درخواست و گزارش‌های کسب‌وکار، «وصل کردن تلگرام» را در حساب بیرون بزن. روی حساب‌های بدون کسب‌وکار فعال، /stop اتصال را قطع می‌کند.");
   }
 }
 
@@ -414,6 +455,11 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
     await handleCommercialDecision(supabase, config, commercialAction, messageId, answer, Boolean(message.photo?.length || message.document));
     return;
   }
+  const onlinePaymentAction = readOnlinePaymentCallback(data);
+  if (onlinePaymentAction) {
+    await handleOnlinePaymentDecision(supabase, config, onlinePaymentAction, messageId, answer, Boolean(message.photo?.length || message.document));
+    return;
+  }
   const submitted = CALLBACK.exec(data);
   if (!submitted) {
     await answer("این دکمه معتبر نیست.");
@@ -438,6 +484,10 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
     await answer("ثبت تصمیم انجام نشد. دوباره بزن.");
     return;
   }
+  if (result === "telegram_required") {
+    await answer("صاحب کسب‌وکار باید تلگرام را به حسابش وصل کند. بعد دوباره بررسی کن.");
+    return;
+  }
   const labels: Record<string, string> = {
     approved: edit ? "تغییرات تأیید و منتشر شد." : "تأیید و منتشر شد.",
     rejected: edit ? "تغییرات رد شد و صفحهٔ فعلی فعال ماند. راهنمای اصلاح در حساب کاربر ثبت شد." : "رد شد. راهنمای اصلاح در حساب کاربر ثبت شد.",
@@ -446,6 +496,7 @@ async function handleCallback(supabase: Service, config: TelegramConfig, callbac
     stale: "نسخهٔ تازه‌ای از این درخواست رسیده است.",
     missing: "این درخواست دیگر در صف بررسی نیست.",
     owner_required: "حساب صاحب کسب‌وکار مشخص نیست. برای انتشار، صاحب کسب‌وکار باید دوباره درخواست بفرستد.",
+    payment_required: "تأیید پرداخت و انتشار آنلاین‌شاپ از صف فیش فروشگاه‌های آنلاین انجام می‌شود.",
   };
   const label = typeof result === "string" ? labels[result] : undefined;
   if (!label) {

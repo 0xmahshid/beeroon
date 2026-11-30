@@ -13,6 +13,8 @@ import {
   type RegistrationActionMode, type RegistrationFormState,
 } from "@/lib/registration-action";
 import { drainTelegramOutbox } from "@/lib/telegram-outbox.server";
+import { businessTelegramLinked } from "@/lib/telegram-account-link.server";
+import { accountUrl, telegramConnectionPath } from "@/lib/account-routing";
 
 const errors = {
   "invalid-input": "اطلاعات برای ثبت کافی نیست. شهر، دسته و راه تماس رو بررسی کن.",
@@ -21,6 +23,10 @@ const errors = {
   "edit-unavailable": "پروفایل برای ویرایش در دسترس نیست.",
   "edit-pending": "تغییرات قبلی در حال بررسیه.",
   "edit-stale": "در این مدت اطلاعات صفحه به‌روز شده. تغییراتت رو از نسخهٔ تازه وارد کن.",
+  "telegram-required": "برای ثبت کسب‌وکار، ربات رو به حسابت وصل کن.",
+  "online-city-fixed": "شهر آنلاین‌شاپ بعد از انتشار به همین پروفایل وابسته‌ست.",
+  "online-subcategory-required": "دستهٔ محصولات آنلاین‌شاپ رو انتخاب کن.",
+  "storefront-in-use": "این پیج یا سایت قبلاً برای یک آنلاین‌شاپ ثبت شده. برای پیگیری به پشتیبانی پیام بده.",
   "too-many": "تعداد درخواست‌ها زیاد شد. یک دقیقه صبر کن و دوباره تلاش کن.",
   unavailable: "ارتباط برقرار نشد. چند لحظه دیگه دوباره تلاش کن.",
 };
@@ -62,11 +68,14 @@ export async function submitRegistrationForm(mode: RegistrationActionMode, cityS
   if (!isValidUuid(editId)) editId = null;
   if (retryId && editId) redirect("/account?status=edit-unavailable#member-businesses");
   const url = registrationFormUrl(mode, citySlug, retryId, editId);
-  const signIn = "/account?" + new URLSearchParams({ next: url });
+  const signIn = accountUrl("login", url);
   if (!hasSupabaseConfiguration()) redirect(signIn);
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect(signIn);
+  const linked = await businessTelegramLinked(user.id);
+  if (linked === false) redirect(telegramConnectionPath(url));
+  if (linked === null) redirect(url);
 
   const context = { mode, userId: user.id, retryId, editId };
   const intent = form.get("intent");
@@ -152,6 +161,7 @@ export async function submitRegistrationForm(mode: RegistrationActionMode, cityS
   }
 
   let editQueued = false;
+  let onlinePaymentBusinessId: string | null = null;
   try {
     const oldProfile = retryId ? await getOwnedBusinessDraft(supabase, user.id, retryId, mode) : null;
     const rawInput = buildRegistrationInput(values, mode, state.requestId, retryId, oldProfile?.image_url);
@@ -180,6 +190,10 @@ export async function submitRegistrationForm(mode: RegistrationActionMode, cityS
         after(async () => { await drainTelegramOutbox(); });
       }
       editQueued = Boolean(editId);
+      if (mode === "online_shop" && !editId && isValidUuid(result.business_id)) {
+        onlinePaymentBusinessId = result.business_id;
+        state.completedBusinessId = result.business_id;
+      }
       state.values = {};
       state.fieldErrors = {};
       state.done = true;
@@ -187,11 +201,17 @@ export async function submitRegistrationForm(mode: RegistrationActionMode, cityS
   } catch (error) {
     if (error instanceof OwnedBusinessError && error.code === "edit-stale") await resetStaleEdit();
     if (error instanceof OwnedBusinessError && error.code === "edit-pending") redirect(url);
+    if (error instanceof OwnedBusinessError && error.code === "telegram-required") redirect(telegramConnectionPath(url));
+    if (error instanceof OwnedBusinessError && error.code === "online-subcategory-required") state.step = 0;
     state.error = error instanceof OwnedBusinessError ? errors[error.code] : errors.unavailable;
   }
   if (editQueued) {
     await storeRegistrationDraft(context, null);
     redirect("/account#member-businesses");
+  }
+  if (onlinePaymentBusinessId) {
+    await storeRegistrationDraft(context, state);
+    redirect(`/account/online-shop-payment?business=${onlinePaymentBusinessId}`);
   }
   return saveAndReturn();
 }
