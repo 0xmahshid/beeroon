@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
 import { BUSINESS_ID_PATTERN, type BusinessSubmissionInput, type OwnedBusinessDraft } from "@/lib/owned-business";
 import { mergeSocialLinks } from "@/lib/social";
-import type { Business, OnlineShopDetails } from "@/lib/types";
+import type { Business, InstallmentMethod, OnlineShopDetails } from "@/lib/types";
 
 type OwnedBusinessErrorCode = "invalid-input" | "not-authenticated" | "retry-unavailable" | "unavailable";
 
@@ -13,7 +13,7 @@ export class OwnedBusinessError extends Error {
   }
 }
 
-type RecordStatus = Pick<Business, "id" | "name" | "status" | "business_type" | "city_id" | "updated_at" | "created_at">;
+type RecordStatus = Pick<Business, "id" | "name" | "status" | "business_type" | "city_id" | "installment_methods" | "updated_at" | "created_at">;
 
 export type OwnedBusinessRecord = {
   version: number;
@@ -31,14 +31,16 @@ type OwnedBusinessRecordRow = Omit<OwnedBusinessRecord, "show_phone" | "can_show
 
 export async function listOwnedBusinesses(supabase: SupabaseClient, ownerId: string) {
   const { data, error } = await supabase.from("business_reviews")
-    .select("version,reviewed_at,rejection_reason,verification_phone,businesses!inner(id,name,status,business_type,city_id,phone,created_at,updated_at)")
+    .select("version,reviewed_at,rejection_reason,verification_phone,businesses!inner(id,name,status,business_type,city_id,phone,installment_methods,created_at,updated_at)")
     .eq("owner_id", ownerId)
     .order("submitted_at", { ascending: false })
     .limit(100);
   if (error) throw new OwnedBusinessError("unavailable");
   const rows = (data ?? []) as unknown as OwnedBusinessRecordRow[];
   return rows.map(({ verification_phone, businesses: { phone, ...business }, ...review }): OwnedBusinessRecord => ({
-    ...review, businesses: business, show_phone: Boolean(phone), can_show_phone: Boolean(verification_phone || phone),
+    ...review,
+    businesses: { ...business, installment_methods: business.installment_methods ?? [] },
+    show_phone: Boolean(phone), can_show_phone: Boolean(verification_phone || phone),
   }));
 }
 
@@ -69,6 +71,7 @@ export async function getOwnedBusinessDraft(
     name: business.name,
     phone: record.verification_phone || business.phone || "",
     show_phone: Boolean(business.phone),
+    installment_methods: business.installment_methods ?? [],
     city_id: business.city_id,
     category_id: business.category_id,
     subcategory_id: business.subcategory_id,
@@ -127,6 +130,18 @@ export async function setOwnedBusinessPhoneVisibility(session: SupabaseClient, i
   const { data, error } = await session.rpc("set_owned_business_phone_visibility", {
     p_business_id: id, p_show_phone: showPhone,
   });
+  if (error) throw new OwnedBusinessError("unavailable");
+  return data === true;
+}
+
+export async function setOwnedBusinessInstallments(session: SupabaseClient, id: string, methods: InstallmentMethod[]) {
+  if (!BUSINESS_ID_PATTERN.test(id)) return false;
+  const { data: { user } } = await session.auth.getUser();
+  if (!user) throw new OwnedBusinessError("not-authenticated");
+  const { data, error } = await session.rpc("set_owned_business_installments", {
+    p_business_id: id, p_methods: methods,
+  });
+  if (error?.code === "22023") throw new OwnedBusinessError("invalid-input");
   if (error) throw new OwnedBusinessError("unavailable");
   return data === true;
 }

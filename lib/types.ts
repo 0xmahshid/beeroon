@@ -42,6 +42,8 @@ export type OnlineShopDetails = {
 
 import type { SocialLinks } from "./social";
 
+export type InstallmentMethod = "direct" | "digipay" | "snapppay";
+
 export type Business = {
   id: string;
   name: string;
@@ -53,6 +55,7 @@ export type Business = {
   lat: number | null;
   lng: number | null;
   phone: string | null;
+  installment_methods?: InstallmentMethod[];
   social_links: SocialLinks | null;
   image_url?: string | null;
   instagram: string | null;

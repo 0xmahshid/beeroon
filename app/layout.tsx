@@ -12,11 +12,10 @@ import "./globals.css";
 
 const title = "بیرون | قبل از بیرون رفتن، بیرون رو چک کن";
 const description = "کافه، فروشگاه یا خدمات شهرت را پیدا کن و نشانی، ساعت کاری و راه تماس را ببین.";
+const publicSite = process.env.BEEROON_PUBLIC_PROFILE_ORIGIN || process.env.NEXT_PUBLIC_SITE_URL;
 
 export const metadata: Metadata = {
-  metadataBase: process.env.NEXT_PUBLIC_SITE_URL
-    ? new URL(process.env.NEXT_PUBLIC_SITE_URL)
-    : undefined,
+  metadataBase: publicSite ? new URL(publicSite) : undefined,
   title,
   description,
   icons: { icon: "/icons/beeroon-192.png", apple: "/icons/beeroon-180.png" },

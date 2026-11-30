@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { Business } from "@/lib/types";
 import { getBusinessImageUrl } from "@/lib/business-images";
+import { installmentLabels, type InstallmentFilter } from "@/lib/installments";
 import { businessMapUrl, phoneHref } from "@/lib/business-contact";
 import { mergeSocialLinks, socialUrl } from "@/lib/social";
 import { computeOpenStatus, formatOpenStatus } from "@/lib/business-hours";
@@ -11,13 +12,14 @@ import "@/app/discovery.css";
 
 const priceLabel = { 1: "اقتصادی", 2: "متوسط", 3: "ویژه" } as const;
 
-export default function BusinessCard({ b, categoryName, searchId, query, city, neighborhood, returnToSearch }: {
+export default function BusinessCard({ b, categoryName, searchId, query, city, neighborhood, installment, returnToSearch }: {
   b: Business;
   categoryName?: string;
   searchId?: string;
   query?: string;
   city?: string;
   neighborhood?: string;
+  installment?: InstallmentFilter;
   returnToSearch?: boolean;
 }) {
   function record(eventName: TrackArgs["eventName"]) {
@@ -31,6 +33,7 @@ export default function BusinessCard({ b, categoryName, searchId, query, city, n
   if (returnToSearch) {
     place.set("from", "search");
     if (query) place.set("q", query);
+    if (installment) place.set("installment", installment);
   }
   const profileHref = "/business/" + encodeURIComponent(b.id) + (place.size ? "?" + place : "");
   const mapUrl = businessMapUrl(b);
@@ -62,6 +65,7 @@ export default function BusinessCard({ b, categoryName, searchId, query, city, n
           {b.is_verified && <span className="is-open">✓ تأییدشده</span>}
           {openStatus.kind !== "no_hours" && <span className={"is-" + openTone}>{formatOpenStatus(openStatus)}</span>}
           {b.price_tier && <span>{priceLabel[b.price_tier]}</span>}
+          {installmentLabels(b.installment_methods).length > 0 && <span className="is-open">خرید قسطی</span>}
         </div>
         {(b.address || b.distanceKm != null) && (
           <p className="directory-card-address">

@@ -8,11 +8,12 @@ import { newUuid } from "@/lib/analytics";
 import { DEFAULT_CITY_SLUG } from "@/lib/cities";
 import { getBusinesses, getCities, getDirectory } from "@/lib/data";
 import { getNeighborhoodBySlug } from "@/lib/neighborhoods";
+import { extractInstallmentSearch, installmentLabels } from "@/lib/installments";
 import { parseFiltersFromUrl } from "@/lib/search-filters";
 
 export const metadata = { title: "جست‌وجو | بیرون", description: "کسب‌وکارهای نزدیکت را پیدا کن و نشانی، ساعت کاری و راه تماس را ببین." };
 
-const suggestions = ["کافه", "گل‌فروشی", "تعمیر موبایل", "دندان‌پزشک", "کلاس زبان"];
+const suggestions = ["لباس بچگانه", "کافه", "گل‌فروشی", "تعمیر موبایل", "دندان‌پزشک"];
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -24,20 +25,31 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const urlParams = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (typeof value === "string") urlParams.set(key, value);
   const filters = parseFiltersFromUrl(urlParams);
+  const installmentSearch = extractInstallmentSearch(query);
+  filters.installment ??= installmentSearch.filter;
 
   const [{ categories, subcategories }, cities] = await Promise.all([getDirectory(), getCities()]);
   const city = cities.find((entry) => entry.slug === selectedCity) ?? cities.find((entry) => entry.slug === DEFAULT_CITY_SLUG) ?? cities[0];
   const neighborhood = await getNeighborhoodBySlug(city.slug, selectedNeighborhood);
-  const businesses = await getBusinesses({ citySlug: city.slug, neighborhoodSlug: neighborhood?.slug, query, sortMode: filters.sort, filters });
+  const businesses = await getBusinesses({ citySlug: city.slug, neighborhoodSlug: neighborhood?.slug,
+    query: installmentSearch.term, sortMode: filters.sort, filters });
   const page = directoryPage(businesses, urlParams.get("page") || undefined);
   const searchId = newUuid();
   const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
   const subcategoryNames = new Map(subcategories.map(({ id, name }) => [id, name]));
   const place = locationParams(city.slug, neighborhood?.slug);
   const filterReset = new URLSearchParams(place);
-  if (query) filterReset.set("q", query);
+  if (installmentSearch.term) filterReset.set("q", installmentSearch.term);
+  const installmentToggle = new URLSearchParams(urlParams);
+  installmentToggle.set("city", city.slug);
+  installmentToggle.delete("page");
+  if (installmentSearch.term) installmentToggle.set("q", installmentSearch.term);
+  else installmentToggle.delete("q");
+  if (filters.installment) installmentToggle.delete("installment");
+  else installmentToggle.set("installment", "any");
+  const installmentProvider = filters.installment && filters.installment !== "any" ? installmentLabels([filters.installment])[0] : "";
   const browseHref = "/?" + place + "#directory";
-  const isFiltered = filters.openNow || filters.verifiedOnly || filters.hasPhone || filters.hasDirections || filters.inPersonOnly || filters.onlineOnly;
+  const isFiltered = filters.openNow || filters.verifiedOnly || filters.hasPhone || filters.hasDirections || filters.inPersonOnly || filters.onlineOnly || Boolean(filters.installment);
 
   return (
     <div className="directory-wrap">
@@ -45,11 +57,16 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       <section className="directory-hero directory-search-hero">
         <p className="directory-kicker"><span aria-hidden="true">●</span> {city.name}{neighborhood && "، " + neighborhood.name}</p>
         <h1>چی می‌خوای پیدا کنی؟</h1>
-        <DirectorySearchForm key={filterReset.toString()} cities={cities} city={city} query={query} neighborhood={neighborhood?.slug} />
+        <DirectorySearchForm key={urlParams.toString()} cities={cities} city={city} query={query} neighborhood={neighborhood?.slug} installment={filters.installment} />
         <div className="directory-chips" aria-label="جست‌وجوهای پیشنهادی">
+          <Link href={"/search?" + installmentToggle} className="directory-chip" aria-current={filters.installment ? "true" : undefined}
+            aria-label={filters.installment ? "برداشتن فیلتر خرید قسطی" : undefined}>
+            خرید قسطی{installmentProvider && " · " + installmentProvider}{filters.installment && <span aria-hidden> ×</span>}
+          </Link>
           {suggestions.map((term) => {
             const suggested = new URLSearchParams(place);
             suggested.set("q", term);
+            if (filters.installment) suggested.set("installment", filters.installment);
             return <Link key={term} href={"/search?" + suggested} className="directory-chip">{term}</Link>;
           })}
         </div>
@@ -59,13 +76,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         <h2>{query ? <>نتیجهٔ «<bdi>{query}</bdi>»</> : <>کسب‌وکارهای {city.name}</>}</h2>
         <span>{businesses.length.toLocaleString("fa-IR")} نتیجه</span>
       </div>
-      <SearchFilters key={urlParams.toString()} filters={filters} city={city.slug} neighborhood={neighborhood?.slug} query={query} resetHref={"/search?" + filterReset} />
+      <SearchFilters key={urlParams.toString()} filters={filters} city={city.slug} neighborhood={neighborhood?.slug} query={installmentSearch.term} resetHref={"/search?" + filterReset} />
 
       {businesses.length ? (
         <>
           <div className="directory-grid">
             {page.items.map((business) => (
-              <BusinessCard key={business.id} b={business} categoryName={subcategoryNames.get(business.subcategory_id || "") || categoryNames.get(business.category_id)} searchId={searchId} query={query || undefined} city={city.slug} neighborhood={neighborhood?.slug} returnToSearch />
+              <BusinessCard key={business.id} b={business} categoryName={subcategoryNames.get(business.subcategory_id || "") || categoryNames.get(business.category_id)} searchId={searchId} query={query || undefined} city={city.slug} neighborhood={neighborhood?.slug} installment={filters.installment} returnToSearch />
             ))}
           </div>
           <DirectoryPagination path="/search" params={urlParams} page={page.page} pageCount={page.pageCount} />

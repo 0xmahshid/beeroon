@@ -24,7 +24,14 @@ export function normalizePersian(value: string, options: { digits?: "fa" | "en" 
 }
 
 export function normalizeSearch(value: string): string {
-  return normalizePersian(value, { digits: "en", punctuation: "remove", case: "lower" });
+  return normalizePersian(value?.normalize("NFKC")
+    .replace(/[\u0640\u064b-\u065f\u0670]/gu, "")
+    .replace(/[آأإٱ]/gu, "ا")
+    .replace(/ئ/gu, "ی")
+    .replace(/ؤ/gu, "و")
+    .replace(/ة/gu, "ه")
+    .replace(/[٠-٩]/gu, (digit) => String(digit.charCodeAt(0) - 0x0660)),
+    { digits: "en", punctuation: "remove", case: "lower" });
 }
 
 export function normalizeDisplay(value: string): string {
@@ -32,7 +39,7 @@ export function normalizeDisplay(value: string): string {
 }
 
 export function buildSearchText(fields: Array<string | null | undefined>): string {
-  return normalizePersian(fields.filter(Boolean).join(" "), { digits: "en", punctuation: "remove", case: "lower" });
+  return normalizeSearch(fields.filter(Boolean).join(" "));
 }
 
 export function tokenize(value: string): string[] {

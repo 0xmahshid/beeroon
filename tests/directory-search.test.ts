@@ -22,3 +22,40 @@ describe("local directory search", () => {
     expect(matchingCombination.map(({ id }) => id)).toEqual(["b2"]);
   });
 });
+
+describe("location and quality ranking", () => {
+  it("orders equally relevant children's shops by distance and preserves the chosen city", async () => {
+    vi.doMock("../lib/seed", async (load) => {
+      const original = await load<typeof import("../lib/seed")>();
+      const fashion = original.seedCategories.find((category) => category.slug === "fashion")!;
+      const kids = original.seedSubcategories.find((category) => category.slug === "kids-clothing")!;
+      const adults = original.seedSubcategories.find((category) => category.slug === "womens-clothing")!;
+      const sample = {
+        ...original.seedBusinesses[0],
+        category_id: fashion.id,
+        subcategory_id: kids.id,
+        neighborhood_slug: "ahmadabad",
+      };
+      return {
+        ...original,
+        seedBusinesses: [
+          { ...sample, id: "far", name: "مغازه ارغوان", lat: 36.312, lng: 59.6042, hours: "۲۴ ساعته" },
+          { ...sample, id: "closest-adults", name: "پوشاک مهتاب", subcategory_id: adults.id, lat: 36.2975, lng: 59.6042 },
+          { ...sample, id: "near", name: "کوچولو", lat: 36.298, lng: 59.6042, hours: "تعطیل" },
+          { ...sample, id: "other-city", name: "لباس بچگانه", city_id: "tehran", lat: 36.2976, lng: 59.6042 },
+        ],
+      };
+    });
+    try {
+      const { getBusinesses } = await import("../lib/data");
+      const options = { citySlug: "mashhad", neighborhoodSlug: "ahmadabad", query: "لباس بچگونه" };
+      const results = await getBusinesses(options);
+      expect(results.map(({ id }) => id)).toEqual(["near", "far"]);
+      expect(results[0].distanceKm).toBeLessThan(results[1].distanceKm!);
+      const onlyOpen = await getBusinesses({ ...options, filters: { openNow: true }, sortMode: "distance" });
+      expect(onlyOpen.map(({ id }) => id)).toEqual(["far"]);
+    } finally {
+      vi.doUnmock("../lib/seed");
+    }
+  });
+});

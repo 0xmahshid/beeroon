@@ -1,3 +1,5 @@
+import { isInstallmentMethod, type InstallmentFilter } from "./installments";
+
 export type SortMode = "relevance" | "distance" | "newest";
 
 export type Filters = {
@@ -8,6 +10,7 @@ export type Filters = {
   hasDirections: boolean;
   inPersonOnly: boolean;
   onlineOnly: boolean;
+  installment?: InstallmentFilter;
 };
 
 const DEFAULT: Filters = {
@@ -21,6 +24,7 @@ const DEFAULT: Filters = {
 };
 
 export function parseFiltersFromUrl(params: URLSearchParams): Filters {
+  const installment = params.get("installment");
   return {
     sort: (params.get("sort") as SortMode) || DEFAULT.sort,
     openNow: params.get("open") === "1",
@@ -29,5 +33,6 @@ export function parseFiltersFromUrl(params: URLSearchParams): Filters {
     hasDirections: params.get("has_dir") === "1",
     inPersonOnly: params.get("in_person") === "1",
     onlineOnly: params.get("online") === "1",
+    installment: installment === "any" || isInstallmentMethod(installment) ? installment : undefined,
   };
 }

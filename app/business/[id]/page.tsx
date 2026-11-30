@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import BusinessProfileShare from "@/components/BusinessProfileShare";
 import CategoryIcon from "@/components/CategoryIcon";
 import EmitViewBusiness from "@/components/EmitViewBusiness";
 import ReportForm from "@/components/ReportForm";
@@ -8,13 +9,16 @@ import { getBusinessById, getCityBySlug, getDirectory } from "@/lib/data";
 import { isValidUuid } from "@/lib/analytics";
 import { businessMapUrl, phoneHref, safeWebUrl } from "@/lib/business-contact";
 import { getBusinessImageUrl } from "@/lib/business-images";
+import { businessProfileUrl } from "@/lib/business-profile-url";
 import { computeOpenStatus, formatOpenStatus } from "@/lib/business-hours";
 import { locationParams } from "@/components/DirectoryControls";
 import type { Business } from "@/lib/types";
 import { getNeighborhoodBySlug } from "@/lib/neighborhoods";
+import { installmentLabels, isInstallmentMethod } from "@/lib/installments";
 import { mergeSocialLinks, SOCIAL_NETWORKS, socialUrl } from "@/lib/social";
 import { normalizeDisplay } from "@/lib/persian";
 import SocialIcon from "@/components/SocialIcon";
+import "./profile-links.css";
 
 type PageParams = Promise<{ id: string }>;
 type PageSearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -50,11 +54,12 @@ export async function generateMetadata({
   else if (business.description?.trim()) descParts.push(normalizeDisplay(business.description.slice(0, 140)));
   if (category || subcategory) descParts.push(`${subcategory?.name || category?.name} در ${city.name}`);
   if (business.address?.trim()) descParts.push(`نشانی: ${normalizeDisplay(business.address)}`);
-  descParts.push("راه‌های تماس، مسیر و ساعت کاری را ببین");
+  descParts.push("وب‌سایت، شبکه‌های اجتماعی و راه‌های تماس را ببین");
   const description = descParts.join(" · ").slice(0, 200);
 
-  const ogImage = business.image_url || "/city/beeroon-social.jpg";
-  const canonical = `/business/${business.id}`;
+  const canonical = businessProfileUrl(business.id);
+  const photo = getBusinessImageUrl(business.image_url, business.social_links);
+  const ogImage = safeWebUrl(photo) || new URL(photo && /^\/(?![/\\])/.test(photo) ? photo : "/city/beeroon-social.jpg", canonical).href;
 
   return {
     title,
@@ -93,20 +98,26 @@ function InfoIcon({ type }: { type: "pin" | "phone" | "clock" }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{content}</svg>;
 }
 
-function buildLdJson(business: Business, categoryName: string | undefined, cityName: string, socialLinks: ReturnType<typeof mergeSocialLinks>) {
+function buildLdJson(
+  business: Business,
+  categoryName: string | undefined,
+  cityName: string,
+  profileUrl: string,
+  website: string | null,
+  socialUrls: string[],
+) {
   const address = business.address?.trim() ? normalizeDisplay(business.address) : undefined;
   const phone = business.phone?.trim() || undefined;
   const openingHours = business.hours?.trim() || undefined;
   const image = business.image_url || undefined;
-  const url = business.website_url || undefined;
-  const sameAs = SOCIAL_NETWORKS.filter((n) => socialLinks[n.key]).map((n) => socialUrl(n.key, socialLinks[n.key]!));
+  const sameAs = website ? [website, ...socialUrls] : socialUrls;
 
   return {
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
     name: business.name,
     image,
-    url,
+    url: profileUrl,
     telephone: phone,
     address: address
       ? {
@@ -144,9 +155,13 @@ export default async function BusinessPage({ params, searchParams }: { params: P
   const subcategory = directory.subcategories.find((item) => item.id === business.subcategory_id);
   const categoryName = subcategory?.name || category?.name;
   const shop = Array.isArray(business.online_shop_details) ? business.online_shop_details[0] : business.online_shop_details;
-  const website = safeWebUrl(shop?.website_url || business.website_url);
+  const website = safeWebUrl(shop?.website_url) || safeWebUrl(business.website_url);
   const socials = mergeSocialLinks(business.social_links, business);
-  const networks = SOCIAL_NETWORKS.filter((network) => socials[network.key]);
+  const networks = SOCIAL_NETWORKS.flatMap((network) => {
+    const value = socials[network.key];
+    const href = value && safeWebUrl(socialUrl(network.key, value));
+    return href ? [{ ...network, href }] : [];
+  });
   const map = businessMapUrl(business);
   const telephone = phoneHref(business.phone);
   const image = getBusinessImageUrl(business.image_url, business.social_links);
@@ -155,14 +170,20 @@ export default async function BusinessPage({ params, searchParams }: { params: P
   const place = locationParams(city.slug, neighborhood?.slug);
   const defaultBack = category ? "/category/" + category.slug + (subcategory ? "/" + subcategory.slug : "") + "?" + place : "/?" + place + "#directory";
   const backToSearch = qp.from === "search";
-  if (backToSearch && typeof qp.q === "string") place.set("q", qp.q.slice(0, 120));
+  if (backToSearch) {
+    if (typeof qp.q === "string") place.set("q", qp.q.slice(0, 120));
+    if (qp.installment === "any" || isInstallmentMethod(qp.installment)) place.set("installment", qp.installment);
+  }
   const back = backToSearch ? "/search?" + place : defaultBack;
   const hasDetails = Boolean(business.address || telephone || business.hours);
   const isListed = isValidUuid(business.id);
   const description = business.description?.trim() || business.short_description?.trim();
   const shipping = shop?.shipping_methods?.filter(Boolean).join("، ") || "";
   const payment = shop?.payment_methods?.filter(Boolean).join("، ") || "";
-  const ldJson = JSON.stringify(buildLdJson(business, categoryName, city.name, socials)).replace(/</g, "\\u003c");
+  const installments = installmentLabels(business.installment_methods);
+  const profileUrl = businessProfileUrl(business.id);
+  const hasLinks = Boolean(website || networks.length);
+  const ldJson = JSON.stringify(buildLdJson(business, categoryName, city.name, profileUrl, website, networks.map((network) => network.href))).replace(/</g, "\\u003c");
 
   return (
     <div className="directory-wrap directory-profile">
@@ -177,17 +198,51 @@ export default async function BusinessPage({ params, searchParams }: { params: P
           {business.is_verified && <p className="directory-verified">✓ تأییدشده</p>}
           {business.short_description && <p className="profile-intro">{business.short_description}</p>}
           {business.address && <p className="profile-address"><InfoIcon type="pin" /> {business.address}</p>}
-          {(telephone || map || website) && (
+          {installments.length > 0 && (
+            <a href="#installments" className="profile-installment-jump">خرید اقساطی دارد <span aria-hidden="true">↓</span></a>
+          )}
+          {(telephone || map) && (
             <div className="directory-actions profile-primary-actions">
               {telephone && <a href={telephone} className="directory-button directory-primary"><InfoIcon type="phone" /> تماس بگیر</a>}
               {map && <a href={map} target="_blank" rel="noreferrer noopener" className={"directory-button" + (!telephone ? " directory-primary" : "")}><InfoIcon type="pin" /> مسیریابی</a>}
-              {website && <a href={website} target="_blank" rel="noreferrer noopener" className={"directory-button" + (!telephone && !map ? " directory-primary" : "")}><WebsiteIcon /> وب‌سایت</a>}
             </div>
           )}
         </div>
         {image ? <img src={image} alt={"عکس " + business.name} className="profile-photo" />
           : <div className="directory-category-mark"><CategoryIcon slug={category?.slug || "services"} className="h-12 w-12" /></div>}
       </section>
+
+      <div className="profile-link-grid">
+        {hasLinks && (
+          <section className="profile-panel profile-link-panel">
+            <h2>وب‌سایت و شبکه‌های اجتماعی</h2>
+            <ul className="profile-link-list">
+              {website && (
+                <li><a href={website} target="_blank" rel="noreferrer noopener">
+                  <span className="profile-link-icon"><WebsiteIcon /></span>
+                  <span>وب‌سایت</span>
+                  <span className="profile-link-arrow" aria-hidden="true">↗</span>
+                </a></li>
+              )}
+              {networks.map((network) => (
+                <li key={network.key}><a href={network.href} target="_blank" rel="noreferrer noopener">
+                  <span className="profile-link-icon"><SocialIcon network={network.key} className="h-5 w-5" style={{ color: network.color }} /></span>
+                  <span>{network.label}</span>
+                  <span className="profile-link-arrow" aria-hidden="true">↗</span>
+                </a></li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section className="profile-panel profile-installment-panel" id="installments">
+          <h2>خرید اقساطی</h2>
+          {installments.length > 0 ? (
+            <ul className="profile-installment-list">
+              {installments.map((method) => <li key={method}><span aria-hidden="true">✓</span> {method}</li>)}
+            </ul>
+          ) : <p>شرایط خرید اقساطی اعلام نشده.</p>}
+        </section>
+      </div>
 
       <div className="profile-grid">
         {hasDetails && (
@@ -198,14 +253,6 @@ export default async function BusinessPage({ params, searchParams }: { params: P
               {telephone && <div><dt><InfoIcon type="phone" /> شماره تماس</dt><dd><a href={telephone}><bdi>{business.phone}</bdi></a></dd></div>}
               {business.hours && <div><dt><InfoIcon type="clock" /> ساعت کاری</dt><dd>{business.hours}{hours.kind !== "no_hours" && <span className="profile-hours">{formatOpenStatus(hours)}</span>}</dd></div>}
             </dl>
-          </section>
-        )}
-        {networks.length > 0 && (
-          <section className="profile-panel">
-            <h2>شبکه‌های اجتماعی</h2>
-            <div className="directory-actions profile-networks">
-              {networks.map((network) => <a key={network.key} href={socialUrl(network.key, socials[network.key]!)} target="_blank" rel="noreferrer noopener" className="directory-button"><SocialIcon network={network.key} className="h-5 w-5" style={{ color: network.color }} /> {network.label}</a>)}
-            </div>
           </section>
         )}
         {isShop && shop && (shop.specialty_category || shop.shipping_area || shipping || payment) && (
@@ -227,7 +274,13 @@ export default async function BusinessPage({ params, searchParams }: { params: P
         )}
       </div>
 
-      {isListed && <div className="profile-report"><ReportForm businessId={business.id} /></div>}
+      {isListed && <>
+        <details className="profile-panel public-profile-share">
+          <summary>اشتراک‌گذاری صفحه</summary>
+          <BusinessProfileShare url={profileUrl} />
+        </details>
+        <div className="profile-report"><ReportForm businessId={business.id} /></div>
+      </>}
     </div>
   );
 }

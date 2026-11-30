@@ -74,6 +74,7 @@ export default function HomeDiscovery({ cities, city, neighborhood, categorySlug
             </form>
             <div className="b-suggestions" aria-label="پیشنهاد جست‌وجو">
               <span>مثلاً</span>
+              <Link href={"/search?" + new URLSearchParams({ ...Object.fromEntries(place), installment: "any" })}>خرید قسطی</Link>
               {suggestions.map((name) => {
                 const params = new URLSearchParams(place);
                 params.set("q", name);

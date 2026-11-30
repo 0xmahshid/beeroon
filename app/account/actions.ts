@@ -7,7 +7,8 @@ import { accountReturnPath, accountUrl } from "@/lib/account-routing";
 import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supabase-server";
 import { TELEGRAM_AUTH_EMAIL_DOMAIN } from "@/lib/telegram-sign-in.server";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
-import { deleteOwnedBusiness, setOwnedBusinessPhoneVisibility } from "@/lib/owned-business.server";
+import { deleteOwnedBusiness, setOwnedBusinessInstallments, setOwnedBusinessPhoneVisibility } from "@/lib/owned-business.server";
+import { INSTALLMENT_OPTIONS, isInstallmentMethod } from "@/lib/installments";
 
 function read(form: FormData, key: string) {
   const value = form.get(key);
@@ -79,6 +80,18 @@ export async function changePhoneVisibility(id: string, showPhone: boolean) {
   const changed = await setOwnedBusinessPhoneVisibility(supabase, id, showPhone).catch(() => false);
   revalidatePath("/account");
   redirect("/account?status=" + (changed ? "phone-visibility-changed" : "listing-change-failed") + "#member-businesses");
+}
+
+export async function changeInstallmentMethods(id: string, form: FormData) {
+  const values = form.getAll("installment_methods");
+  if (values.length > INSTALLMENT_OPTIONS.length || !values.every(isInstallmentMethod)) {
+    redirect("/account?status=listing-change-failed#member-businesses");
+  }
+  const supabase = await createSupabaseServerClient();
+  const changed = await setOwnedBusinessInstallments(supabase, id, [...new Set(values)]).catch(() => false);
+  if (changed) revalidatePath("/business/" + id);
+  revalidatePath("/account");
+  redirect("/account?status=" + (changed ? "installments-changed" : "listing-change-failed") + "#member-businesses");
 }
 
 export async function removeMemberAccount(form: FormData) {

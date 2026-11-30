@@ -1,0 +1,47 @@
+.business-profile-share {
+  min-width: 0;
+  display: grid;
+  gap: .5rem;
+}
+
+.business-profile-share label {
+  font-size: .9rem;
+  font-weight: 850;
+}
+
+.business-profile-share-controls {
+  display: flex;
+  gap: .5rem;
+}
+
+.business-profile-share-controls input {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--b-line, #d8dedc);
+  border-radius: .7rem;
+  background: var(--b-paper, #fffbf4);
+  padding: .55rem .65rem;
+  font: .84rem/1.4 system-ui, sans-serif;
+  text-align: left;
+}
+
+.business-profile-share-controls button {
+  min-height: 2.75rem;
+  flex: none;
+  padding-inline: .85rem;
+  border-radius: .7rem;
+  background: var(--b-ink, #183754);
+  color: white;
+  font-size: .86rem;
+  font-weight: 800;
+}
+
+.business-profile-share-controls button:hover { background: var(--b-green, #11614c); }
+
+.business-profile-share-controls :is(input, button):focus-visible {
+  outline: 2px solid var(--b-green, #11614c);
+  outline-offset: 2px;
+}
+
+.business-profile-share .business-profile-share-feedback { margin: 0; color: var(--b-green, #11614c); font-size: .82rem; }
+.business-profile-share-feedback:empty { position: absolute; }

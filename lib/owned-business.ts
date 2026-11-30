@@ -1,11 +1,12 @@
 import type { SocialLinks } from "@/lib/social";
-import type { Business, OnlineShopDetails } from "@/lib/types";
+import type { Business, InstallmentMethod, OnlineShopDetails } from "@/lib/types";
 
 export type OwnedBusinessFields = {
   name: string;
   city_id: string;
   phone: string;
   show_phone?: boolean;
+  installment_methods?: InstallmentMethod[];
   category_id?: string | null;
   subcategory_id?: string | null;
   address?: string | null;
@@ -31,6 +32,7 @@ export type BusinessSubmissionInput = {
 export type OwnedBusinessDraft = OwnedBusinessFields & {
   id: string;
   show_phone: boolean;
+  installment_methods: InstallmentMethod[];
   business_type: Business["business_type"];
   rejection_reason: string | null;
   shop: OwnedShopFields | null;

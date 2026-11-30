@@ -1,27 +1,15 @@
 import { supabase } from "./supabase";
 import { seedBusinesses, seedCategories, seedSubcategories } from "./seed";
 import { seedCities, DEFAULT_CITY_SLUG } from "./cities";
-import { getNeighborhoodBySlugSync } from "./neighborhoods";
-import { classifySearchIntent, type SearchIntent } from "./search-intent";
-import { normalizeSearch, tokenize, buildSearchText } from "./persian";
+import { getNeighborhoodBySlug } from "./neighborhoods";
+import { matchBusinessSearch, prepareBusinessSearch, type SearchIntent } from "./search-intent";
 import { computeScore, sortBusinesses, type SortMode } from "./ranking";
 import { isOpenNow } from "./business-hours";
+import { INSTALLMENT_OPTIONS, matchesInstallments, type InstallmentFilter } from "./installments";
 import { computeProfileCompleteness, daysSince } from "./profile-completeness";
 import { Business, Category, City, Neighborhood, Subcategory } from "./types";
 
 const configured = !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-const categoryAliases: Record<string, string[]> = {
-  "sports-store": ["ورزش", "ورزشی", "سوارکاری", "اسب", "فوتبال", "بدنسازی"],
-  "kids-clothing": ["کودک", "بچه", "بچگانه", "نوجوان"],
-  "mobile-repair": ["موبایل", "گوشی", "تلفن", "آیفون", "اندروید"],
-  "womens-clothing": ["زنانه", "دخترانه", "مانتو", "پوشاک"],
-  "mens-clothing": ["مردانه", "پسرانه", "پوشاک"],
-  "beauty": ["آرایش", "زیبایی", "سالن", "مو"],
-  "food": ["غذا", "رستوران", "کافه", "فست فود"],
-  "home": ["خانه", "منزل", "لوازم خانگی"],
-  "technical": ["تعمیر", "فنی", "خدمات"],
-};
 
 function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const earthRadius = 6371;
@@ -29,47 +17,6 @@ function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): num
   const dLng = (lng2 - lng1) * Math.PI / 180;
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
   return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function relevance(
-  business: Business,
-  query: string | undefined,
-  categories: Category[],
-  subcategories: Subcategory[],
-  intents: SearchIntent[],
-): { score: number; matchedIntent?: SearchIntent; matchedSubcategory?: Subcategory; matchedCategory?: Category } {
-  const category = categories.find((item) => item.id === business.category_id);
-  const subcategory = subcategories.find((item) => item.id === business.subcategory_id);
-  if (!query) return { score: 0, matchedCategory: category, matchedSubcategory: subcategory };
-
-  const tokens = tokenize(query);
-  if (!tokens.length) return { score: 0, matchedCategory: category, matchedSubcategory: subcategory };
-
-  const matchedIntent = intents.find(
-    (intent) =>
-      intent.categorySlugs?.includes(category?.slug || "") ||
-      intent.subcategorySlugs?.includes(subcategory?.slug || ""),
-  );
-  const aliases = [
-    ...(categoryAliases[category?.slug || ""] || []),
-    ...(categoryAliases[subcategory?.slug || ""] || []),
-  ];
-  const text = buildSearchText([
-    business.name,
-    business.address,
-    category?.name,
-    subcategory?.name,
-    ...(business.search_terms || []),
-    ...aliases,
-  ]);
-  const matches = tokens.filter((tok) => text.includes(tok)).length;
-  const rawScore = matchedIntent ? 0.95 : Math.min(1, matches / tokens.length);
-  return {
-    score: rawScore,
-    matchedIntent,
-    matchedCategory: category,
-    matchedSubcategory: subcategory,
-  };
 }
 
 function buildMatchReason(
@@ -85,45 +32,60 @@ function buildMatchReason(
 
 function rankBusinesses(
   list: Business[],
-  params: { citySlug?: string; neighborhoodSlug?: string; query?: string; sortMode?: SortMode },
+  params: { citySlug?: string; query?: string; sortMode?: SortMode },
   categories: Category[],
   subcategories: Subcategory[],
   neighborhood: Neighborhood | null,
 ): Business[] {
-  const intents = classifySearchIntent(params.query);
-  const prepared = list.map((business) => {
-    const dist = neighborhood && business.lat != null && business.lng != null
-      ? Number(distanceKm(neighborhood.centerLat, neighborhood.centerLng, business.lat, business.lng).toFixed(1))
-      : undefined;
-    const rel = relevance(business, params.query, categories, subcategories, intents);
-    const openNow = isOpenNow(business.hours) ?? false;
-    const profileCompleteness = computeProfileCompleteness(business);
-    const updatedDaysAgo = daysSince((business as any).updated_at || business.created_at);
-    const score = computeScore({
-      relevance: rel.score,
-      distanceKm: dist,
-      openNow,
-      profileCompleteness,
-      verified: Boolean(business.is_verified),
-      updatedDaysAgo,
+  const search = params.query?.trim() ? prepareBusinessSearch(params.query) : null;
+  if (search && !search.words.length) return [];
+  const byCategory = new Map(categories.map((entry) => [entry.id, entry]));
+  const bySubcategory = new Map(subcategories.map((entry) => [entry.id, entry]));
+  const cityName = seedCities.find((city) => city.slug === params.citySlug)?.name;
+  const canMeasureDistance = neighborhood && (neighborhood.centerLat !== 0 || neighborhood.centerLng !== 0);
+  const datedNow = new Date();
+
+  function rank(allowTypo: boolean) {
+    return list.flatMap((business) => {
+      const category = byCategory.get(business.category_id);
+      const subcategory = business.subcategory_id ? bySubcategory.get(business.subcategory_id) : undefined;
+      const match = search && matchBusinessSearch(search, {
+        name: business.name, category, subcategory, locality: cityName, terms: business.search_terms,
+        address: business.address, summary: business.short_description,
+      }, allowTypo);
+      if (search && !match) return [];
+
+      const { lat, lng } = business;
+      const dist = canMeasureDistance && lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) &&
+        (lat !== 0 || lng !== 0) ? distanceKm(neighborhood.centerLat, neighborhood.centerLng, lat, lng) : undefined;
+      const updatedAt = business.updated_at || business.created_at;
+      const tier = match?.tier ?? 0;
+      const score = computeScore({
+        relevance: tier / 5,
+        distanceKm: dist,
+        openNow: isOpenNow(business.hours, datedNow) ?? false,
+        profileCompleteness: computeProfileCompleteness(business),
+        verified: Boolean(business.is_verified),
+        updatedDaysAgo: daysSince(updatedAt),
+      });
+
+      return [{
+        ...business, distanceKm: dist, score, tier, updatedAt,
+        matchReason: buildMatchReason(match?.intent, category, subcategory),
+      }];
     });
-    const matchReason = buildMatchReason(rel.matchedIntent, rel.matchedCategory, rel.matchedSubcategory);
-    return {
-      ...business,
-      distanceKm: dist,
-      score,
-      matchReason,
-      _relevance: rel.score,
-      updatedAt: (business as any).updated_at || business.created_at,
-    };
-  });
+  }
 
-  const filtered = params.query && normalizeSearch(params.query).length > 1
-    ? prepared.filter((business) => business._relevance > 0)
-    : prepared;
-
-  const sorted = sortBusinesses(filtered, params.sortMode || "relevance");
-  return sorted.map(({ _relevance, updatedAt, ...rest }) => rest as Business);
+  const exact = rank(false);
+  const prepared = exact.length || !search ? exact : rank(true);
+  const sortMode = params.sortMode || "relevance";
+  const sorted = sortBusinesses(prepared, sortMode);
+  if (search && sortMode === "relevance") {
+    sorted.sort((a, b) => b.tier - a.tier || (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+  }
+  return sorted.map(({ tier, updatedAt, distanceKm: distance, ...business }) => ({
+    ...business, distanceKm: distance === undefined ? undefined : Number(distance.toFixed(1)),
+  }));
 }
 
 export async function getCities(): Promise<City[]> {
@@ -185,6 +147,7 @@ export type BusinessFilters = {
   hasDirections?: boolean;
   inPersonOnly?: boolean;
   onlineOnly?: boolean;
+  installment?: InstallmentFilter;
 };
 
 export async function getBusinesses(params: {
@@ -197,7 +160,7 @@ export async function getBusinesses(params: {
   filters?: BusinessFilters;
 }): Promise<Business[]> {
   const directory = await getDirectory();
-  const neighborhood = getNeighborhoodBySlugSync(params.citySlug, params.neighborhoodSlug);
+  const neighborhood = await getNeighborhoodBySlug(params.citySlug, params.neighborhoodSlug);
   const category = directory.categories.find((item) => item.slug === params.categorySlug);
   const subcategory = directory.subcategories.find((item) => item.category_id === category?.id && item.slug === params.subcategorySlug);
   if ((params.categorySlug && !category) || (params.subcategorySlug && !subcategory)) return [];
@@ -219,6 +182,9 @@ export async function getBusinesses(params: {
       if (subcategory) query = query.eq("subcategory_id", subcategory.id);
       if (city) query = query.eq("city_id", city.id);
       if (params.neighborhoodSlug) query = query.eq("neighborhood_slug", params.neighborhoodSlug);
+      const installment = params.filters?.installment;
+      if (installment === "any") query = query.overlaps("installment_methods", INSTALLMENT_OPTIONS.map(([key]) => key));
+      else if (installment) query = query.contains("installment_methods", [installment]);
       if (afterId) query = query.gt("id", afterId);
       const result = await query.order("id").limit(batchSize);
       if (result.error) return [];
@@ -239,10 +205,9 @@ export async function getBusinesses(params: {
     list = list.filter((business) => business.neighborhood_slug === params.neighborhoodSlug);
   }
 
-  const ranked = rankBusinesses(list, params, directory.categories, directory.subcategories, neighborhood);
-
   const f = params.filters || {};
-  return ranked.filter((b) => {
+  const filtered = list.filter((b) => {
+    if (f.installment && !matchesInstallments(b.installment_methods, f.installment)) return false;
     if (f.openNow && !isOpenNow(b.hours)) return false;
     if (f.verifiedOnly && !b.is_verified) return false;
     if (f.hasPhone && !b.phone?.trim()) return false;
@@ -265,6 +230,7 @@ export async function getBusinesses(params: {
     }
     return true;
   });
+  return rankBusinesses(filtered, params, directory.categories, directory.subcategories, neighborhood);
 }
 
 export async function getBusinessById(id: string): Promise<Business | null> {

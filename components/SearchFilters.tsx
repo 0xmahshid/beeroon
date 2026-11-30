@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { Filters } from "@/lib/search-filters";
+import { INSTALLMENT_OPTIONS } from "@/lib/installments";
 
-type Choice = { name: string; key: keyof Omit<Filters, "sort">; label: string };
+type Choice = { name: string; key: keyof Omit<Filters, "sort" | "installment">; label: string };
 
 const choices: Choice[] = [
   { name: "open", key: "openNow", label: "همین حالا باز است" },
@@ -13,10 +14,11 @@ const choices: Choice[] = [
 ];
 
 export default function SearchFilters({ filters, city, neighborhood, query, resetHref }: { filters: Filters; city: string; neighborhood?: string; query: string; resetHref: string }) {
-  const count = choices.filter(({ key }) => filters[key]).length;
+  const otherCount = choices.filter(({ key }) => filters[key]).length;
+  const count = otherCount + Number(Boolean(filters.installment));
   const active = count > 0 || filters.sort !== "relevance";
   return (
-    <details className="directory-filters" open={active || undefined}>
+    <details className="directory-filters" open={otherCount > 0 || filters.sort !== "relevance" || undefined}>
       <summary>فیلتر و ترتیب نتایج {count > 0 && <span>{count.toLocaleString("fa-IR")} فیلتر</span>}</summary>
       <form action="/search" method="get">
         <input type="hidden" name="city" value={city} />
@@ -28,6 +30,14 @@ export default function SearchFilters({ filters, city, neighborhood, query, rese
             {choices.map(({ name, key, label }) => <label key={name}><input type="checkbox" name={name} value="1" defaultChecked={filters[key]} />{label}</label>)}
           </div>
         </fieldset>
+        <label className="directory-sort">
+          <span>فروش اقساطی</span>
+          <select name="installment" defaultValue={filters.installment ?? ""}>
+            <option value="">همهٔ روش‌های پرداخت</option>
+            <option value="any">فقط فروش قسطی</option>
+            {INSTALLMENT_OPTIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
         <label className="directory-sort">
           <span>مرتب‌سازی</span>
           <select name="sort" defaultValue={filters.sort}>

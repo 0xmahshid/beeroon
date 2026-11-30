@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import type { City } from "@/lib/types";
+import type { InstallmentFilter } from "@/lib/installments";
 
-export default function DirectorySearchForm({ cities, city, query = "", neighborhood }: { cities: City[]; city: City; query?: string; neighborhood?: string }) {
+export default function DirectorySearchForm({ cities, city, query = "", neighborhood, installment }: { cities: City[]; city: City; query?: string; neighborhood?: string; installment?: InstallmentFilter }) {
   const [selectedCity, setSelectedCity] = useState(city.slug);
 
   return (
@@ -19,6 +20,7 @@ export default function DirectorySearchForm({ cities, city, query = "", neighbor
         </select>
       </label>
       {neighborhood && selectedCity === city.slug && <input name="neighborhood" value={neighborhood} type="hidden" />}
+      {installment && <input name="installment" value={installment} type="hidden" />}
       <button type="submit" className="directory-button directory-primary">جست‌وجو <span aria-hidden="true">←</span></button>
     </form>
   );

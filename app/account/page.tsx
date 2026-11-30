@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import TelegramAccountLink from "@/components/TelegramAccountLink";
+import BusinessProfileShare from "@/components/BusinessProfileShare";
+import { businessProfilePath, businessProfileUrl } from "@/lib/business-profile-url";
+import { INSTALLMENT_OPTIONS, installmentLabels } from "@/lib/installments";
 import { accountReturnPath, accountUrl } from "@/lib/account-routing";
 import { seedCities } from "@/lib/cities";
 import { listOwnedBusinesses } from "@/lib/owned-business.server";
 import { hasSupabaseConfiguration, createSupabaseServerClient } from "@/lib/supabase-server";
 import { telegramConfig } from "@/lib/telegram";
 import type { Business } from "@/lib/types";
-import { changePhoneVisibility, removeListing, removeMemberAccount, signOutMember, submitAccount } from "./actions";
+import { changeInstallmentMethods, changePhoneVisibility, removeListing, removeMemberAccount, signOutMember, submitAccount } from "./actions";
 import TelegramSignIn from "./TelegramSignIn";
 import "./member.css";
 
@@ -28,6 +31,7 @@ const messages: Record<string, { type: "error" | "success"; text: string }> = {
   "password-changed": { type: "success", text: "رمز تازه ذخیره شد." },
   "listing-deleted": { type: "success", text: "کسب‌وکار حذف شد." },
   "phone-visibility-changed": { type: "success", text: "تنظیم نمایش شماره ذخیره شد." },
+  "installments-changed": { type: "success", text: "روش‌های فروش اقساطی به‌روز شد." },
   "listing-change-failed": { type: "error", text: "تغییر ثبت نشد. درخواست رو دوباره باز کن و امتحان کن." },
   "account-confirm-needed": { type: "error", text: "برای حذف حساب، تیک تأیید رو بزن." },
   "account-delete-failed": { type: "error", text: "حذف حساب انجام نشد. دوباره امتحان کن." },
@@ -154,8 +158,22 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                 <p>{reason || "اطلاعات را بررسی کن و بعد از اصلاح دوباره بفرست."}</p>
                 <Link href={form + "?retry=" + business.id} className="member-secondary">اصلاح و ارسال دوباره</Link>
               </div>}
-              {business.status === "approved" &&
-                <Link className="member-profile-link" href={`/business/${business.id}`}>دیدن صفحهٔ منتشرشده <span aria-hidden="true">←</span></Link>}
+              {business.status === "approved" && <>
+                <Link className="member-profile-link" href={businessProfilePath(business.id)}>دیدن صفحهٔ منتشرشده <span aria-hidden="true">←</span></Link>
+                <div className="member-profile-share"><BusinessProfileShare url={businessProfileUrl(business.id)} label="لینک برای بیو" /></div>
+                <details className="member-installments">
+                  <summary>فروش اقساطی{installmentLabels(business.installment_methods).length > 0 && " · " + installmentLabels(business.installment_methods).join("، ")}</summary>
+                  <form action={changeInstallmentMethods.bind(null, business.id)}>
+                    <fieldset>
+                      <legend>روش‌هایی که الان ارائه می‌کنی</legend>
+                      {INSTALLMENT_OPTIONS.map(([key, label]) => <label key={key}>
+                        <input type="checkbox" name="installment_methods" value={key} defaultChecked={business.installment_methods?.includes(key)} />{label}
+                      </label>)}
+                    </fieldset>
+                    <button type="submit" className="member-secondary">ذخیرهٔ روش‌های اقساط</button>
+                  </form>
+                </details>
+              </>}
               {canShowPhone && <div className="member-listing-privacy">
                 <span>{showPhone ? "نمایش شماره عمومی است" : "شمارهٔ تماس خصوصی است"}</span>
                 <form action={changePhoneVisibility.bind(null, business.id, !showPhone)}>

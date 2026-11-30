@@ -309,3 +309,12 @@
 }
 .member-delete-confirm input { width: 1.05rem; height: 1.05rem; flex: none; accent-color: #852d3a; }
 .member-account-settings { margin-block-start: 1.2rem; }
+
+.member-profile-share, .member-installments { grid-column: 1 / -1; min-width: 0; }
+.member-installments { padding-block: .35rem; }
+.member-installments summary { min-height: 2.75rem; cursor: pointer; font-weight: 800; padding-block: .5rem; }
+.member-installments form { display: grid; justify-items: start; gap: .65rem; }
+.member-installments fieldset { display: flex; flex-wrap: wrap; gap: .35rem .85rem; margin: 0; padding: 0; border: 0; }
+.member-installments legend { font-size: .85rem; color: var(--b-muted, #505f6d); margin-block-end: .3rem; }
+.member-installments label { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.65rem; cursor: pointer; }
+.member-installments input { width: 1.05rem; height: 1.05rem; accent-color: var(--b-green, #11614c); flex: none; }

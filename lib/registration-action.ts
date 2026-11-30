@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { cookies } from "next/headers";
 import { isValidUuid } from "./rate-limit";
+import { INSTALLMENT_OPTIONS, isInstallmentMethod } from "./installments";
 import { PAYMENT_OPTIONS, SHIPPING_OPTIONS, registrationPhone, websiteLink } from "./registration";
 import { SOCIAL_NETWORKS, type SocialLinks } from "./social";
 
@@ -17,7 +18,7 @@ const basicLengths = {
 };
 const fields = Object.keys(basicLengths) as (keyof typeof basicLengths)[];
 type TextField = (typeof fields)[number] | SocialField;
-type ChoiceField = "shipping_methods" | "payment_methods";
+type ChoiceField = "shipping_methods" | "payment_methods" | "installment_methods";
 type ErrorField = TextField | ChoiceField | "confirmation" | "photo";
 
 export type RegistrationFormValues = Partial<Record<TextField, string>> & Partial<Record<ChoiceField, string[]>>;
@@ -114,6 +115,7 @@ export function readRegistrationValues(form: FormData, previous: RegistrationFor
   const choices = [
     ["shipping_methods", SHIPPING_OPTIONS],
     ["payment_methods", PAYMENT_OPTIONS],
+    ["installment_methods", INSTALLMENT_OPTIONS],
   ] as const;
   for (const [field, options] of choices) {
     if (!form.has(field) && !form.has(field + "_present")) continue;
@@ -181,9 +183,10 @@ export function validateRegistrationStep(values: RegistrationFormValues, mode: R
 export function buildRegistrationInput(
   values: RegistrationFormValues, mode: RegistrationActionMode, requestId: string, retryId: string | null, imageUrl?: string | null,
 ) {
-  const { specialty_category, sales_type, shipping_area, shipping_methods, payment_methods, show_phone, ...rest } = values;
+  const { specialty_category, sales_type, shipping_area, shipping_methods, payment_methods, installment_methods, show_phone, ...rest } = values;
   return {
-    business: { ...rest, show_phone: show_phone === "yes", social_links: readSocialLinks(values), image_url: imageUrl },
+    business: { ...rest, show_phone: show_phone === "yes", social_links: readSocialLinks(values), image_url: imageUrl,
+      ...(installment_methods === undefined ? {} : { installment_methods: installment_methods.filter(isInstallmentMethod) }), },
     shop: mode === "online_shop" ? { specialty_category, sales_type, shipping_area, shipping_methods, payment_methods } : undefined,
     retryId: retryId ?? undefined,
     requestId,

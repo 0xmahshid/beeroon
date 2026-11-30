@@ -69,6 +69,7 @@ export default async function RegisterBusinessPage({
     subcategory_id: draft.subcategory_id ?? "",
     phone: draft.phone,
     show_phone: draft.show_phone ? "yes" : "no",
+    installment_methods: draft.installment_methods ?? [],
     address: draft.address ?? "",
     short_description: draft.short_description ?? "",
     hours: draft.hours ?? "",
