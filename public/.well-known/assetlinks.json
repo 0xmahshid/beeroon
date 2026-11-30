@@ -10,5 +10,14 @@
         "2A:DC:8D:EA:08:36:18:BC:99:77:9B:EB:9E:38:4E:E2:8F:8A:9E:52:3A:B9:C4:FB:88:A7:DB:D7:BD:CE:99:D6"
       ]
     }
+  },
+  {
+    "relation": [
+      "check_validation"
+    ],
+    "target": {
+      "namespace": "cafebazaar_twa",
+      "package_name": "app.beeroon.directory"
+    }
   }
 ]
