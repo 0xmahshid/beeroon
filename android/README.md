@@ -1,6 +1,6 @@
 # Beeroon Android
 
-The Android 7+ app opens `https://beeroon.vercel.app/` in a Trusted Web Activity. A compatible Android browser runs the same Beeroon app and shares its browser session. With a Custom Tabs browser that lacks Trusted Web Activity support, Android shows the website in a Custom Tab.
+The Android 7+ app opens `https://beeroon.ir/` in a Trusted Web Activity. A compatible Android browser runs the same Beeroon app and shares its browser session. Existing HTTPS links on `beeroon.vercel.app` also open in the app. A Custom Tabs browser without Trusted Web Activity support shows the site in a Custom Tab.
 
 ## Build
 
@@ -22,6 +22,6 @@ The signed APK can be installed directly or uploaded in Cafe Bazaar's developer 
 
 ## Site association
 
-The canonical website must serve `/.well-known/assetlinks.json` with a public HTTPS 200 response and `application/json`. Compare the certificate fingerprint with the signed package before publishing. When a marketplace signs a package with a different certificate, add that public fingerprint to the same statement.
+Both `beeroon.ir` and `beeroon.vercel.app` must serve `/.well-known/assetlinks.json` with a public HTTPS 200 response and `application/json`. Compare the certificate fingerprint with the signed package before publishing. When a marketplace signs a package with a different certificate, add that public fingerprint to both domains' statements.
 
-On an Android 12+ test device, run `adb install -r app/build/outputs/apk/release/app-release.apk` and `adb shell pm get-app-links app.beeroon.directory`. The verified domain should be `beeroon.vercel.app`. Launch the app once from its icon and once from a link to a page within the site.
+On an Android 12+ test device, run `adb install -r app/build/outputs/apk/release/app-release.apk` and `adb shell pm get-app-links app.beeroon.directory`. Check that both domains show as verified. Launch the app from its icon and open a link from each domain.

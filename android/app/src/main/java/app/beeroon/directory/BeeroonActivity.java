@@ -9,7 +9,8 @@ public final class BeeroonActivity extends LauncherActivity {
     protected Uri getLaunchingUrl() {
         Uri target = getIntent().getData();
         if (target != null && "https".equalsIgnoreCase(target.getScheme())
-                && "beeroon.vercel.app".equalsIgnoreCase(target.getHost())
+                && ("beeroon.ir".equalsIgnoreCase(target.getHost())
+                    || "beeroon.vercel.app".equalsIgnoreCase(target.getHost()))
                 && target.getUserInfo() == null && (target.getPort() == -1 || target.getPort() == 443)) {
             return target;
         }

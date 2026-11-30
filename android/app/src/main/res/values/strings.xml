@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">بیرون</string>
-    <string name="start_url" translatable="false">https://beeroon.vercel.app/</string>
+    <string name="start_url" translatable="false">https://beeroon.ir/</string>
     <string name="asset_statements" translatable="false">
         [{\"relation\":[\"delegate_permission/common.handle_all_urls\"],
+        \"target\":{\"namespace\":\"web\",\"site\":\"https://beeroon.ir\"}},
+        {\"relation\":[\"delegate_permission/common.handle_all_urls\"],
         \"target\":{\"namespace\":\"web\",\"site\":\"https://beeroon.vercel.app\"}}]
     </string>
+    <string-array name="trusted_web_origins" translatable="false">
+        <item>https://beeroon.ir</item>
+        <item>https://beeroon.vercel.app</item>
+    </string-array>
 </resources>
