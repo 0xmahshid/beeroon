@@ -3,6 +3,7 @@ import type { Business, Subcategory } from "./types";
 
 export const ONLINE_SHOPS_PATH = "/online-shops";
 export const ONLINE_SHOPS_SLUG = "online-shops";
+export const ONLINE_SHOPS_LABEL = "آنلاین شاپ های شهرت";
 
 const productAliases: Record<string, string[]> = {
   "online-fashion": ["پوشاک", "لباس", "مانتو", "کفش", "شال و روسری"],

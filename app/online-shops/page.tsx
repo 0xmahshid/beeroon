@@ -1,15 +1,15 @@
 import Link from "next/link";
 import BusinessCard from "@/components/BusinessCard";
-import { DirectoryEmpty, DirectoryModes, DirectoryPagination, directoryPage, locationParams } from "@/components/DirectoryControls";
+import { DirectoryEmpty, DirectoryPagination, directoryPage, locationParams } from "@/components/DirectoryControls";
 import EmitSearchEvents from "@/components/EmitSearchEvents";
 import { newUuid } from "@/lib/analytics";
 import { DEFAULT_CITY_SLUG } from "@/lib/cities";
 import { getBusinesses, getCities, getSubcategories } from "@/lib/data";
 import { extractInstallmentSearch, installmentLabels, isInstallmentMethod } from "@/lib/installments";
-import { onlineShopDetails, onlineShopProductCategory, onlineShopsHref, onlineShopsParams, ONLINE_SHOPS_PATH, ONLINE_SHOPS_SLUG } from "@/lib/online-shop-directory";
+import { onlineShopDetails, onlineShopProductCategory, onlineShopsHref, onlineShopsParams, ONLINE_SHOPS_LABEL, ONLINE_SHOPS_PATH, ONLINE_SHOPS_SLUG } from "@/lib/online-shop-directory";
 
 export const metadata = {
-  title: "فروشگاه‌های آنلاین | بیرون",
+  title: `${ONLINE_SHOPS_LABEL} | بیرون`,
   description: "فروشگاه‌های آنلاین را بر اساس شهر و نوع محصول پیدا کن و راه سفارش را ببین.",
 };
 
@@ -34,19 +34,15 @@ export default async function OnlineShopsPage({ searchParams }: { searchParams: 
   const searchId = newUuid();
   const paginated = directoryPage(businesses, typeof params.page === "string" ? params.page : undefined);
   const listingParams = onlineShopsParams(city.slug, selected?.slug, search.term, installment);
-  const physicalParams = locationParams(city.slug);
-  if (search.term) physicalParams.set("q", search.term);
-  if (installment) physicalParams.set("installment", installment);
   const registerHref = "/register-online-shop?" + locationParams(city.slug);
   const paymentChoice = installment && installment !== "any" ? installmentLabels([installment])[0] : "خرید قسطی";
 
   return (
     <div className="directory-wrap">
       <EmitSearchEvents searchId={searchId} query={query || undefined} city={city.slug} resultsCount={businesses.length} />
-      <DirectoryModes active="online" physicalHref={"/search?" + physicalParams} onlineHref={ONLINE_SHOPS_PATH + "?" + listingParams} />
       <section className="directory-hero directory-search-hero directory-online-hero">
         <p className="directory-kicker"><span aria-hidden="true">●</span> {city.name}</p>
-        <h1>فروشگاه‌های آنلاین</h1>
+        <h1>{ONLINE_SHOPS_LABEL}</h1>
         <p>شهر و نوع محصول رو انتخاب کن و راه سفارش هر فروشگاه رو ببین.</p>
         <form key={listingParams.toString()} className="directory-search directory-online-search" action={ONLINE_SHOPS_PATH} method="get" role="search">
           <label className="directory-search-term">

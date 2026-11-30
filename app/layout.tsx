@@ -6,6 +6,7 @@ import SiteNavigation from "@/components/SiteNavigation";
 import HydrateLocationFromStorage from "@/components/HydrateLocationFromStorage";
 import { getCities } from "@/lib/data";
 import { getNeighborhoods } from "@/lib/neighborhoods";
+import { ONLINE_SHOPS_LABEL, ONLINE_SHOPS_PATH } from "@/lib/online-shop-directory";
 import PwaRegistration from "./pwa";
 import { shellStyles } from "./shell-styles";
 import "./globals.css";
@@ -59,8 +60,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="b-wrap b-footer-inner">
             <Link href="/" className="b-brand b-footer-brand">بیرون<span className="b-brand-dot" aria-hidden="true">.</span></Link>
             <div className="b-footer-links">
-              <Link href="/#directory">جاهای حضوری</Link>
-              <Link href="/online-shops">فروشگاه‌های آنلاین</Link>
+              <Link href="/#directory">دسته‌ها</Link>
+              <Link href={ONLINE_SHOPS_PATH}>{ONLINE_SHOPS_LABEL}</Link>
               <Link href="/register-business">ثبت کسب‌وکار</Link>
               <Link href="/register-online-shop">ثبت فروشگاه آنلاین</Link>
               <Link href="/privacy">حریم خصوصی</Link>

@@ -55,7 +55,7 @@ export default function CategoryResults({ category, selected, subcategories, bus
         <div>
           <p className="directory-kicker"><span aria-hidden="true">●</span> {city.name}{neighborhood && "، " + neighborhood.name}</p>
           <h1>{selected?.name ?? category.name}</h1>
-          <p>کسب‌وکارهای حضوری این دسته در {city.name}</p>
+          <p>جاها و کسب‌وکارهای این دسته در {city.name}</p>
         </div>
         <div className="directory-category-mark"><CategoryIcon slug={category.slug} className="h-12 w-12" /></div>
       </section>

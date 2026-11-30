@@ -16,7 +16,7 @@ import { locationParams } from "@/components/DirectoryControls";
 import type { Business } from "@/lib/types";
 import { getNeighborhoodBySlug } from "@/lib/neighborhoods";
 import { installmentLabels, isInstallmentMethod } from "@/lib/installments";
-import { onlineShopDetails, onlineShopsHref, ONLINE_SHOPS_SLUG } from "@/lib/online-shop-directory";
+import { onlineShopDetails, onlineShopsHref, ONLINE_SHOPS_LABEL, ONLINE_SHOPS_SLUG } from "@/lib/online-shop-directory";
 import { mergeSocialLinks, SOCIAL_NETWORKS, socialUrl, type SocialNetworkKey } from "@/lib/social";
 import { normalizeDisplay } from "@/lib/persian";
 import { PAYMENT_OPTIONS, SHIPPING_OPTIONS } from "@/lib/registration";
@@ -238,7 +238,7 @@ export default async function BusinessPage({ params, searchParams }: { params: P
     const query = fromOnline && typeof qp.q === "string" ? qp.q.slice(0, 120) : undefined;
     const installment = fromOnline && (qp.installment === "any" || isInstallmentMethod(qp.installment)) ? qp.installment : undefined;
     back = onlineShopsHref(returnCity?.slug ?? city.slug, onlineSubcategory ? onlineSubcategory.slug : undefined, query, installment);
-    backLabel = "برگشت به فروشگاه‌های آنلاین";
+    backLabel = `برگشت به ${ONLINE_SHOPS_LABEL}`;
   }
 
   const isListed = isValidUuid(business.id);

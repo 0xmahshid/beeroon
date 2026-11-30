@@ -26,7 +26,7 @@ async function LocalListings({ city, neighborhood, categories }: {
   return (
     <section className="b-wrap b-home-section" aria-labelledby="local-heading">
       <div className="b-section-head">
-        <h2 id="local-heading">کسب‌وکارهای حضوری {city.name}</h2>
+        <h2 id="local-heading">کسب‌وکارهای {city.name}</h2>
         <Link href={"/search?" + makeQuery(city.slug, neighborhood)} className="b-section-link">
           نمایش همه <BeeroonIcon name="left" />
         </Link>

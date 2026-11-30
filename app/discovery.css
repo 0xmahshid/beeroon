@@ -42,10 +42,6 @@
   margin-top: 10px;
 }
 
-.directory-modes { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 13px; }
-.directory-modes a { display: inline-flex; min-height: 44px; align-items: center; padding: 7px 13px; border: 1px solid #18375433; border-radius: 12px; background: white; font-size: .88rem; font-weight: 780; }
-.directory-modes a:hover { border-color: var(--b-ink); }
-.directory-modes a[aria-current] { border-color: var(--b-ink); background: var(--b-ink); color: white; }
 .directory-online-hero { background: #e4f2e6; }
 
 .directory-kicker {
